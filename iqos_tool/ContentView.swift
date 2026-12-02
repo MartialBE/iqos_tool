@@ -134,10 +134,15 @@ struct ContentView: View {
                     switch selectedSection {
                     case .home:
                         UsageSummaryPanelView(viewModel: viewModel)
-                        UsageHistoryChartPanelView(entries: viewModel.usageSnapshot.entries)
+                        UsageHighlightRowView(viewModel: viewModel)
+                        UsageHistoryChartPanelView(
+                            entries: viewModel.usageSnapshot.entries,
+                            showsSpend: viewModel.packPricing.isConfigured
+                        )
                         ScanPanelView(viewModel: viewModel)
                         DiagnosticsPanelView(viewModel: viewModel)
                     case .history:
+                        MonthlySpendChartPanelView(entries: viewModel.usageSnapshot.historyEntries)
                         UsageHistoryCalendarPanelView(entries: viewModel.usageSnapshot.historyEntries)
                     case .control:
                         ControlPanelView(viewModel: viewModel)
@@ -688,27 +693,72 @@ private struct UsageSummaryPanelView: View {
     }
 }
 
+/// At-a-glance numbers that make the daily count mean something: how long the
+/// current run is, what the week costs, and how the month is tracking.
+private struct UsageHighlightRowView: View {
+    @ObservedObject var viewModel: IQOSToolViewModel
+
+    var body: some View {
+        HStack(spacing: 10) {
+            HistorySummaryTile(
+                title: "Day Streak",
+                value: String(format: String(localized: "%d days"), viewModel.usageSnapshot.currentStreak),
+                icon: "flame.fill",
+                tint: .orange
+            )
+            HistorySummaryTile(
+                title: "Week Spend",
+                value: viewModel.packPricing.isConfigured ? MoneyFormat.compact(weekSpend) : "--",
+                icon: "creditcard",
+                tint: .teal
+            )
+            HistorySummaryTile(
+                title: "Month Spend",
+                value: viewModel.packPricing.isConfigured ? MoneyFormat.compact(viewModel.usageSnapshot.monthSpend) : "--",
+                icon: "calendar",
+                tint: .purple
+            )
+        }
+    }
+
+    private var weekSpend: Double {
+        viewModel.usageSnapshot.entries.reduce(0) { $0 + $1.spentAmount }
+    }
+}
+
 private struct UsageHistoryChartPanelView: View {
     let entries: [DailyUsageEntry]
+    var showsSpend = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Label("Weekly Usage Trend", systemImage: "chart.xyaxis.line")
                 .font(.headline)
 
-            Chart(entries) { entry in
-                LineMark(
-                    x: .value(String(localized: "Day"), entry.date, unit: .day),
-                    y: .value(String(localized: "Count"), entry.count)
-                )
-                .foregroundStyle(.teal)
-                .interpolationMethod(.catmullRom)
+            Chart {
+                ForEach(entries) { entry in
+                    if showsSpend, entry.spentAmount > 0 {
+                        BarMark(
+                            x: .value(String(localized: "Day"), entry.date, unit: .day),
+                            y: .value(String(localized: "Spend"), entry.spentAmount)
+                        )
+                        .foregroundStyle(.orange.opacity(0.28))
+                        .cornerRadius(3)
+                    }
 
-                PointMark(
-                    x: .value(String(localized: "Day"), entry.date, unit: .day),
-                    y: .value(String(localized: "Count"), entry.count)
-                )
-                .foregroundStyle(.teal)
+                    LineMark(
+                        x: .value(String(localized: "Day"), entry.date, unit: .day),
+                        y: .value(String(localized: "Count"), entry.count)
+                    )
+                    .foregroundStyle(.teal)
+                    .interpolationMethod(.catmullRom)
+
+                    PointMark(
+                        x: .value(String(localized: "Day"), entry.date, unit: .day),
+                        y: .value(String(localized: "Count"), entry.count)
+                    )
+                    .foregroundStyle(.teal)
+                }
             }
             .chartXAxis {
                 AxisMarks(values: .stride(by: .day)) { _ in
@@ -997,6 +1047,87 @@ private struct UsageHistoryCalendarPanelView: View {
         let symbols = formatter.shortStandaloneWeekdaySymbols ?? []
         let firstWeekdayIndex = Calendar.current.firstWeekday - 1
         return Array(symbols[firstWeekdayIndex...]) + Array(symbols[..<firstWeekdayIndex])
+    }
+}
+
+/// Spend per month for the last six months, so a price change is visible as a
+/// step in the bars instead of a number the user has to remember.
+private struct MonthlySpendChartPanelView: View {
+    let entries: [DailyUsageEntry]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Label("Spend Trend", systemImage: "chart.bar.xaxis")
+                    .font(.headline)
+                Spacer()
+                Text(MoneyFormat.compact(sixMonthTotal))
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(.teal)
+            }
+
+            if months.allSatisfy({ $0.spend == 0 }) {
+                HStack(spacing: 10) {
+                    Image(systemName: "creditcard")
+                        .foregroundStyle(.secondary)
+                    Text("Set a pack price to see what your usage costs.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
+                .padding(.vertical, 8)
+            } else {
+                Chart(months) { month in
+                    BarMark(
+                        x: .value(String(localized: "Month"), month.label),
+                        y: .value(String(localized: "Spend"), month.spend)
+                    )
+                    .foregroundStyle(.teal.gradient)
+                    .cornerRadius(4)
+                }
+                .chartYAxis {
+                    AxisMarks(position: .leading) { value in
+                        AxisGridLine()
+                        AxisValueLabel {
+                            if let amount = value.as(Double.self) {
+                                Text(MoneyFormat.compact(amount))
+                            }
+                        }
+                    }
+                }
+                .frame(height: 160)
+            }
+        }
+        .panelStyle()
+    }
+
+    private struct MonthBucket: Identifiable {
+        let id: String
+        let label: String
+        let spend: Double
+        let sticks: Int
+    }
+
+    private var months: [MonthBucket] {
+        let calendar = Calendar.current
+        let formatter = DateFormatter()
+        formatter.setLocalizedDateFormatFromTemplate("MMM")
+
+        return (0..<6).reversed().compactMap { offset -> MonthBucket? in
+            guard let monthDate = calendar.date(byAdding: .month, value: -offset, to: Date()) else { return nil }
+            let inMonth = entries.filter { calendar.isDate($0.date, equalTo: monthDate, toGranularity: .month) }
+            return MonthBucket(
+                id: calendar.dayIdentifier(for: monthDate),
+                label: formatter.string(from: monthDate),
+                spend: inMonth.reduce(0) { $0 + $1.spentAmount },
+                sticks: inMonth.reduce(0) { $0 + $1.count }
+            )
+        }
+    }
+
+    private var sixMonthTotal: Double {
+        months.reduce(0) { $0 + $1.spend }
     }
 }
 
