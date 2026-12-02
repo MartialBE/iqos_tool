@@ -13,6 +13,8 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
     private var connectTimeoutTask: Task<Void, Never>?
     private var targetPeripheralID: UUID?
     private var peripherals: [UUID: CBPeripheral] = [:]
+    /// Throttles the advertisement flood the duplicate-reporting scan produces.
+    private var throttle = AdvertisementThrottle()
 
     public override init() {
         super.init()
@@ -25,6 +27,7 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
             let sessionID = UUID()
             self.scanSessionID = sessionID
             self.scanContinuation = continuation
+            self.throttle.reset()
 
             continuation.onTermination = { [weak self] _ in
                 Task { @MainActor [weak self] in
@@ -201,13 +204,19 @@ extension CoreBluetoothIQOSClient: CBCentralManagerDelegate {
             rssi: RSSI.intValue
         )
 
+        // `CBCentralManagerScanOptionAllowDuplicatesKey` reports the same
+        // peripheral on every advertisement, roughly every 50-100 ms. Keep the
+        // stored list fresh, but only publish news: a new device, or an RSSI that
+        // moved after a settling delay. Forwarding every advertisement buries the
+        // log and makes the UI re-render dozens of times a second.
         if let index = discoveredDevices.firstIndex(where: { $0.id == device.id }) {
             discoveredDevices[index] = device
-            scanContinuation?.yield(device)
         } else {
             discoveredDevices.append(device)
-            scanContinuation?.yield(device)
         }
+
+        guard throttle.shouldPublish(id: device.id, rssi: device.rssi, at: Date()) else { return }
+        scanContinuation?.yield(device)
     }
 
     public func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {

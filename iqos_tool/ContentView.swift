@@ -2156,9 +2156,12 @@ final class IQOSToolViewModel: ObservableObject {
         didSet {
             let clampedIntervalSeconds = Self.clampedDataRefreshInterval(dataRefreshIntervalSeconds)
             AppSettingsStore.dataRefreshIntervalSeconds = clampedIntervalSeconds
+            guard clampedIntervalSeconds != oldValue else { return }
             log("Data refresh interval changed: \(clampedIntervalSeconds) seconds")
             if backgroundUsageRefreshEnabled {
-                restartAutomaticUsageRefresh()
+                // The running loop reads the interval every tick, so there is
+                // nothing to restart; only start one if it is not running yet.
+                startAutomaticUsageRefresh()
             }
         }
     }
@@ -2323,7 +2326,10 @@ final class IQOSToolViewModel: ObservableObject {
 
             for await discovered in client.scan(timeout: 8) {
                 guard !Task.isCancelled else { break }
-                log("Discovered \(discovered.displayName), RSSI \(discovered.rssiText)")
+                let isNew = !discoveredDevices.contains { $0.id == discovered.id }
+                if isNew {
+                    log("Discovered \(discovered.displayName), RSSI \(discovered.rssiText)")
+                }
                 upsert(discovered)
                 if shouldAutoConnect(to: discovered) {
                     log("Known device discovered; auto-connect started")
@@ -2337,6 +2343,12 @@ final class IQOSToolViewModel: ObservableObject {
     }
 
     func connect(to discoveredDevice: IQOSDiscoveredDevice) {
+        // Stop sweeping before the link is set up: the device stops advertising
+        // once connected, and a scan left running only competes for the radio.
+        client.stopScan()
+        scanTask?.cancel()
+        scanTask = nil
+        isScanning = false
         log("Connect requested for \(discoveredDevice.displayName)")
         connectingDeviceID = discoveredDevice.id
         isConnecting = true
@@ -2885,20 +2897,28 @@ final class IQOSToolViewModel: ObservableObject {
 
         automaticUsageRefreshTask = Task { [weak self] in
             guard let self else { return }
+            var elapsed: TimeInterval = 0
+
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: UInt64(TimeInterval(dataRefreshIntervalSeconds) * 1_000_000_000))
+                // Sleep in one-second slices and compare against the *current*
+                // interval, so a slider drag adjusts the cadence instead of
+                // restarting the loop once per step.
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
                 guard !Task.isCancelled else { break }
-                guard backgroundUsageRefreshEnabled else { continue }
+                elapsed += 1
+
+                guard backgroundUsageRefreshEnabled else {
+                    elapsed = 0
+                    continue
+                }
+
+                let interval = TimeInterval(max(dataRefreshIntervalSeconds, 1))
+                guard elapsed >= interval else { continue }
+                elapsed = 0
                 consoleLog("Automatic usage refresh loop tick")
                 refreshKnownDeviceUsageIfPossible()
             }
         }
-    }
-
-    private func restartAutomaticUsageRefresh() {
-        automaticUsageRefreshTask?.cancel()
-        automaticUsageRefreshTask = nil
-        startAutomaticUsageRefresh()
     }
 
     private func stopAutomaticUsageRefresh() {
