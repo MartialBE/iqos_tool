@@ -170,3 +170,15 @@
 "Choose how IQ Tool follows the system" = "Choose how IQ Tool follows the system";
 "Debug Tools" = "Debug Tools";
 "Collect logs when troubleshooting" = "Collect logs when troubleshooting";
+"Pricing" = "Pricing";
+"Track what your sticks cost" = "Track what your sticks cost";
+"Price per Pack" = "Price per Pack";
+"One pack holds %d sticks, so each stick is %@" = "One pack holds %d sticks, so each stick is %@";
+"Save Price" = "Save Price";
+"Bill earlier usage?" = "Bill earlier usage?";
+"Yes, bill everything" = "Yes, bill everything";
+"No, start from now" = "No, start from now";
+"You already recorded %d sticks. Charge them at %@ each (%@ in total)?" = "You already recorded %d sticks. Charge them at %@ each (%@ in total)?";
+"Today Spend" = "Today Spend";
+"Month Spend" = "Month Spend";
+"Total Spend" = "Total Spend";

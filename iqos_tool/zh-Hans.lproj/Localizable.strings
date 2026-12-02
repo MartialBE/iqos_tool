@@ -169,3 +169,15 @@
 "Choose how IQ Tool follows the system" = "选择 IQ Tool 跟随系统的方式";
 "Debug Tools" = "Debug 工具";
 "Collect logs when troubleshooting" = "排障时收集日志";
+"Pricing" = "价格";
+"Track what your sticks cost" = "记录每一支的花费";
+"Price per Pack" = "每包价格";
+"One pack holds %d sticks, so each stick is %@" = "一包 %d 支，折算每支 %@";
+"Save Price" = "保存价格";
+"Bill earlier usage?" = "要为之前的用量计费吗？";
+"Yes, bill everything" = "是，全部计费";
+"No, start from now" = "否，从现在开始";
+"You already recorded %d sticks. Charge them at %@ each (%@ in total)?" = "之前已记录 %d 支。要按每支 %@ 计算（共 %@）吗？";
+"Today Spend" = "今日花费";
+"Month Spend" = "本月花费";
+"Total Spend" = "累计花费";

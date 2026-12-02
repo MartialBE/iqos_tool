@@ -151,6 +151,23 @@ struct ContentView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
         }
+        .alert("Bill earlier usage?", isPresented: backfillOfferBinding) {
+            Button("Yes, bill everything") {
+                viewModel.acceptBackfill()
+            }
+            Button("No, start from now", role: .cancel) {
+                viewModel.declineBackfill()
+            }
+        } message: {
+            if let offer = viewModel.backfillOffer {
+                Text(String(
+                    format: String(localized: "You already recorded %d sticks. Charge them at %@ each (%@ in total)?"),
+                    offer.stickCount,
+                    MoneyFormat.string(offer.perStickPrice),
+                    MoneyFormat.string(Double(offer.stickCount) * offer.perStickPrice)
+                ))
+            }
+        }
         .alert("Operation Failed", isPresented: $viewModel.isShowingError) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -176,6 +193,17 @@ struct ContentView: View {
         .onOpenURL { url in
             viewModel.handleWidgetURL(url)
         }
+    }
+
+    private var backfillOfferBinding: Binding<Bool> {
+        Binding(
+            get: { viewModel.backfillOffer != nil },
+            set: { isPresented in
+                if !isPresented, viewModel.backfillOffer != nil {
+                    viewModel.declineBackfill()
+                }
+            }
+        )
     }
 
     private func setComplianceStatus(_ status: ComplianceStatus) {
@@ -615,6 +643,20 @@ private struct UsageSummaryPanelView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
             }
+
+            if viewModel.packPricing.isConfigured {
+                Divider()
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Label("Today Spend", systemImage: "creditcard.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text(MoneyFormat.string(viewModel.usageSnapshot.todaySpend))
+                        .font(.title3.weight(.bold))
+                        .monospacedDigit()
+                        .foregroundStyle(.teal)
+                }
+            }
         }
         .panelStyle()
     }
@@ -780,11 +822,37 @@ private struct UsageHistoryCalendarPanelView: View {
     }
 
     private var historySummary: some View {
-        HStack(spacing: 10) {
-            HistorySummaryTile(title: "Month Total", value: String(format: String(localized: "%d sticks"), monthTotal), icon: "sum")
-            HistorySummaryTile(title: "Active Days", value: String(format: String(localized: "%d days"), activeDayCount), icon: "calendar.badge.checkmark")
-            HistorySummaryTile(title: "Daily Average", value: averageText, icon: "chart.bar")
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                HistorySummaryTile(title: "Month Total", value: String(format: String(localized: "%d sticks"), monthTotal), icon: "sum")
+                HistorySummaryTile(title: "Active Days", value: String(format: String(localized: "%d days"), activeDayCount), icon: "calendar.badge.checkmark")
+                HistorySummaryTile(title: "Daily Average", value: averageText, icon: "chart.bar")
+            }
+            if hasAnySpend {
+                HStack(spacing: 10) {
+                    HistorySummaryTile(title: "Today Spend", value: MoneyFormat.compact(todaySpend), icon: "sun.max.fill", tint: .orange)
+                    HistorySummaryTile(title: "Month Spend", value: MoneyFormat.compact(monthSpend), icon: "calendar", tint: .teal)
+                    HistorySummaryTile(title: "Total Spend", value: MoneyFormat.compact(totalSpend), icon: "creditcard.fill", tint: .purple)
+                }
+            }
         }
+    }
+
+    private var hasAnySpend: Bool {
+        entries.contains { $0.spentAmount > 0 }
+    }
+
+    private var todaySpend: Double {
+        let today = Calendar.current.dayIdentifier(for: Date())
+        return entries.first { $0.dayIdentifier == today }?.spentAmount ?? 0
+    }
+
+    private var monthSpend: Double {
+        monthEntries.reduce(0) { $0 + $1.spentAmount }
+    }
+
+    private var totalSpend: Double {
+        entries.reduce(0) { $0 + $1.spentAmount }
     }
 
     private var weekdayHeader: some View {
@@ -963,9 +1031,16 @@ private struct HistoryCalendarDayCell: View {
                 Text(hasUsage ? "🚬" : "")
                     .font(.caption)
                     .frame(height: 14)
+                Text(spendText)
+                    .font(.system(size: 8, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.teal)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .frame(height: 9)
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 46)
+            .frame(height: 58)
             .background(backgroundStyle, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -979,6 +1054,11 @@ private struct HistoryCalendarDayCell: View {
 
     private var hasUsage: Bool {
         (entry?.count ?? 0) > 0
+    }
+
+    private var spendText: String {
+        guard let spent = entry?.spentAmount, spent > 0 else { return "" }
+        return MoneyFormat.compact(spent)
     }
 
     private var backgroundStyle: Color {
@@ -1000,12 +1080,13 @@ private struct HistorySummaryTile: View {
     let title: LocalizedStringKey
     let value: String
     let icon: String
+    var tint: Color = .teal
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Image(systemName: icon)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.teal)
+                .foregroundStyle(tint)
             Text(value)
                 .font(.subheadline.weight(.semibold))
                 .monospacedDigit()
@@ -1549,6 +1630,41 @@ private struct SettingsPanelView: View {
             .padding(14)
             .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
+            ControlSectionHeader(title: "Pricing", subtitle: "Track what your sticks cost")
+
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Price per Pack")
+                            .font(.subheadline.weight(.semibold))
+                        Text(String(
+                            format: String(localized: "One pack holds %d sticks, so each stick is %@"),
+                            PackPricing.sticksPerPack,
+                            MoneyFormat.string(viewModel.packPricing.perStickPrice)
+                        ))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 12)
+                    TextField("0", text: $viewModel.packPriceText)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 96)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { viewModel.commitPackPrice() }
+                }
+
+                Button {
+                    viewModel.commitPackPrice()
+                } label: {
+                    Label("Save Price", systemImage: "checkmark.circle")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+            }
+            .padding(14)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+
             ControlSectionHeader(title: "Appearance", subtitle: "Choose how IQ Tool follows the system")
 
             VStack(alignment: .leading, spacing: 10) {
@@ -1816,127 +1932,7 @@ private extension Data {
     }
 }
 
-struct DailyUsageEntry: Identifiable, Codable {
-    let dayIdentifier: String
-    let date: Date
-    var count: Int
 
-    var id: String { dayIdentifier }
-}
-
-struct UsageSnapshot {
-    var todayCount: Int
-    var yesterdayCount: Int
-    var entries: [DailyUsageEntry]
-    var historyEntries: [DailyUsageEntry]
-
-    static let empty = UsageSnapshot(
-        todayCount: 0,
-        yesterdayCount: 0,
-        entries: LocalUsageHistoryStore.weekEntries(from: []),
-        historyEntries: []
-    )
-}
-
-private enum LocalUsageHistoryStore {
-    private struct State: Codable {
-        var day: String?
-        var baseline: Int?
-        var lastTotal: Int?
-        var entries: [DailyUsageEntry]
-    }
-
-    private static let key = "usage.history.v1"
-    private static let historyRetentionDays = 365
-
-    static func loadSnapshot(date: Date = Date()) -> UsageSnapshot {
-        snapshot(from: loadState(), date: date)
-    }
-
-    static func update(totalSticks: UInt32, date: Date = Date()) -> UsageSnapshot {
-        var state = loadState()
-        let day = dayIdentifier(for: date)
-        let currentTotal = Int(totalSticks)
-        var baseline = state.baseline ?? currentTotal
-
-        if state.day != day {
-            baseline = state.lastTotal ?? currentTotal
-            state.day = day
-            state.baseline = baseline
-        }
-
-        if currentTotal < baseline {
-            baseline = currentTotal
-            state.baseline = baseline
-        }
-
-        let todayCount = max(currentTotal - baseline, 0)
-        state.lastTotal = currentTotal
-        upsert(day: day, date: startOfDay(for: date), count: todayCount, in: &state.entries)
-        state.entries = prunedEntries(state.entries, date: date)
-        saveState(state)
-        return snapshot(from: state, date: date)
-    }
-
-    static func weekEntries(from entries: [DailyUsageEntry], date: Date = Date()) -> [DailyUsageEntry] {
-        let existing = Dictionary(uniqueKeysWithValues: entries.map { ($0.dayIdentifier, $0) })
-        return (0..<7).reversed().map { offset in
-            let dayDate = Calendar.current.date(byAdding: .day, value: -offset, to: startOfDay(for: date)) ?? date
-            let day = dayIdentifier(for: dayDate)
-            return existing[day] ?? DailyUsageEntry(dayIdentifier: day, date: dayDate, count: 0)
-        }
-    }
-
-    private static func snapshot(from state: State, date: Date) -> UsageSnapshot {
-        let today = dayIdentifier(for: date)
-        let yesterdayDate = Calendar.current.date(byAdding: .day, value: -1, to: startOfDay(for: date)) ?? date
-        let yesterday = dayIdentifier(for: yesterdayDate)
-        let entries = weekEntries(from: state.entries, date: date)
-        return UsageSnapshot(
-            todayCount: entries.first(where: { $0.dayIdentifier == today })?.count ?? 0,
-            yesterdayCount: entries.first(where: { $0.dayIdentifier == yesterday })?.count ?? 0,
-            entries: entries,
-            historyEntries: state.entries
-        )
-    }
-
-    private static func loadState() -> State {
-        guard let data = UserDefaults.standard.data(forKey: key),
-              let state = try? JSONDecoder().decode(State.self, from: data) else {
-            return State(day: nil, baseline: nil, lastTotal: nil, entries: [])
-        }
-        return state
-    }
-
-    private static func saveState(_ state: State) {
-        guard let data = try? JSONEncoder().encode(state) else { return }
-        UserDefaults.standard.set(data, forKey: key)
-    }
-
-    private static func upsert(day: String, date: Date, count: Int, in entries: inout [DailyUsageEntry]) {
-        if let index = entries.firstIndex(where: { $0.dayIdentifier == day }) {
-            entries[index].count = count
-        } else {
-            entries.append(DailyUsageEntry(dayIdentifier: day, date: date, count: count))
-        }
-    }
-
-    private static func prunedEntries(_ entries: [DailyUsageEntry], date: Date) -> [DailyUsageEntry] {
-        let minimumDate = Calendar.current.date(byAdding: .day, value: -historyRetentionDays, to: startOfDay(for: date)) ?? date
-        return entries
-            .filter { $0.date >= minimumDate }
-            .sorted { $0.date < $1.date }
-    }
-
-    private static func startOfDay(for date: Date) -> Date {
-        Calendar.current.startOfDay(for: date)
-    }
-
-    private static func dayIdentifier(for date: Date) -> String {
-        let components = Calendar.current.dateComponents([.year, .month, .day], from: date)
-        return "\(components.year ?? 0)-\(components.month ?? 0)-\(components.day ?? 0)"
-    }
-}
 
 @MainActor
 final class IQOSToolViewModel: ObservableObject {
@@ -1971,6 +1967,12 @@ final class IQOSToolViewModel: ObservableObject {
     @Published var isShowingError = false
     @Published var errorMessage = ""
     @Published var usageSnapshot = UsageSnapshot.empty
+    @Published var packPricing = PackPricingStore.load()
+    /// What the price field currently shows. Committed on submit so a half-typed
+    /// number never becomes the billing price.
+    @Published var packPriceText = ""
+    /// Set while the one-time "bill earlier usage too?" question is on screen.
+    @Published var backfillOffer: PackPriceBackfillOffer?
     @Published var debugModeEnabled = AppSettingsStore.debugModeEnabled {
         didSet {
             AppSettingsStore.debugModeEnabled = debugModeEnabled
@@ -2054,6 +2056,11 @@ final class IQOSToolViewModel: ObservableObject {
         dataRefreshIntervalSeconds = Self.clampedDataRefreshInterval(dataRefreshIntervalSeconds)
         AppSettingsStore.dataRefreshIntervalSeconds = dataRefreshIntervalSeconds
         usageSnapshot = LocalUsageHistoryStore.loadSnapshot()
+        if packPricing.isConfigured {
+            packPriceText = packPricing.packPrice == packPricing.packPrice.rounded()
+                ? String(Int(packPricing.packPrice))
+                : String(format: "%.2f", packPricing.packPrice)
+        }
         if backgroundUsageRefreshEnabled {
             startAutomaticUsageRefresh()
         }
@@ -2624,6 +2631,67 @@ final class IQOSToolViewModel: ObservableObject {
         }
     }
 
+    // MARK: - Pricing
+
+    /// Price applied to sticks counted from now on, or nil while unconfigured.
+    var pricePerStickNow: Double? {
+        packPricing.isConfigured ? packPricing.perStickPrice : nil
+    }
+
+    /// Commit the price field. The first time a positive price arrives with usage
+    /// already on record, ask whether that earlier usage should be billed too.
+    func commitPackPrice() {
+        let trimmed = packPriceText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = Double(trimmed.replacingOccurrences(of: ",", with: ".")) ?? 0
+
+        guard value > 0 else {
+            applyPackPrice(0, askedBackfill: packPricing.hasOfferedBackfill)
+            return
+        }
+
+        if !packPricing.isConfigured, !packPricing.hasOfferedBackfill, usageSnapshot.totalSticksRecorded > 0 {
+            backfillOffer = PackPriceBackfillOffer(
+                packPrice: value,
+                stickCount: usageSnapshot.totalSticksRecorded
+            )
+            log("Pack price pending backfill decision: \(value)")
+            return
+        }
+
+        applyPackPrice(value, askedBackfill: true)
+    }
+
+    /// Bill everything already recorded at the price just entered.
+    func acceptBackfill() {
+        guard let offer = backfillOffer else { return }
+        backfillOffer = nil
+        applyPackPrice(offer.packPrice, askedBackfill: true)
+        usageSnapshot = LocalUsageHistoryStore.repriceHistory(perStick: packPricing.perStickPrice)
+        log("Backfilled \(offer.stickCount) sticks at \(packPricing.perStickPrice) per stick")
+    }
+
+    /// Start charging from now on and leave earlier usage unbilled.
+    func declineBackfill() {
+        guard let offer = backfillOffer else { return }
+        backfillOffer = nil
+        applyPackPrice(offer.packPrice, askedBackfill: true)
+        log("Kept earlier usage unbilled; charging from now on")
+    }
+
+    private func applyPackPrice(_ value: Double, askedBackfill: Bool) {
+        var pricing = packPricing
+        pricing.packPrice = max(value, 0)
+        pricing.hasOfferedBackfill = askedBackfill || pricing.hasOfferedBackfill
+        packPricing = pricing
+        PackPricingStore.save(pricing)
+        packPriceText = pricing.isConfigured ? formatInputPrice(pricing.packPrice) : ""
+        log("Pack price set to \(pricing.packPrice), per stick \(pricing.perStickPrice)")
+    }
+
+    private func formatInputPrice(_ value: Double) -> String {
+        value == value.rounded() ? String(Int(value)) : String(format: "%.2f", value)
+    }
+
     private func updateTodayUsageWidget() {
         guard let totalSticks = diagnostics?.totalSticks else {
             consoleLog("Usage update skipped: diagnostics totalSticks is nil")
@@ -2632,7 +2700,10 @@ final class IQOSToolViewModel: ObservableObject {
             }
             return
         }
-        usageSnapshot = LocalUsageHistoryStore.update(totalSticks: totalSticks)
+        usageSnapshot = LocalUsageHistoryStore.update(
+            totalSticks: totalSticks,
+            pricePerStick: pricePerStickNow
+        )
         // Widget support is disabled for this release; local history remains active.
         guard TodayUsageStore.isWidgetSupportEnabled else { return }
         if TodayUsageStore.update(totalSticks: totalSticks, batteryLevel: batteryLevel) {
@@ -3074,10 +3145,6 @@ private extension Calendar {
         return self.date(from: components) ?? startOfDay(for: date)
     }
 
-    func dayIdentifier(for date: Date) -> String {
-        let components = dateComponents([.year, .month, .day], from: date)
-        return "\(components.year ?? 0)-\(components.month ?? 0)-\(components.day ?? 0)"
-    }
 }
 
 private extension IQOSDiscoveredDevice {

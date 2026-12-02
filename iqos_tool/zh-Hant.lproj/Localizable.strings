@@ -170,3 +170,15 @@
 "Choose how IQ Tool follows the system" = "選擇 IQ Tool 如何跟隨系統外觀";
 "Debug Tools" = "偵錯工具";
 "Collect logs when troubleshooting" = "疑難排解時收集紀錄";
+"Pricing" = "價格";
+"Track what your sticks cost" = "記錄每支菸的花費";
+"Price per Pack" = "每包價格";
+"One pack holds %d sticks, so each stick is %@" = "一包 %d 支，換算每支 %@";
+"Save Price" = "儲存價格";
+"Bill earlier usage?" = "要為先前的用量計費嗎？";
+"Yes, bill everything" = "是，全部計費";
+"No, start from now" = "否，從現在開始";
+"You already recorded %d sticks. Charge them at %@ each (%@ in total)?" = "先前已記錄 %d 支。要用每支 %@ 計算（共 %@）嗎？";
+"Today Spend" = "今日花費";
+"Month Spend" = "本月花費";
+"Total Spend" = "累計花費";
