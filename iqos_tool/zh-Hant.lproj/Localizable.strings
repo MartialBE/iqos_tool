@@ -78,7 +78,10 @@
 "Today matches yesterday" = "本日數量與昨日相同";
 "Today Usage" = "本日使用數量";
 "Today usage updated" = "今日根數已更新";
-"Total Uses" = "總次數";
+"Total Sticks" = "總支數";
+"Total Puffs" = "總口數";
+"Puffs / Stick" = "每支口數";
+"Heating Time" = "加熱時長";
 "Unlock" = "解鎖";
 "Voltage" = "電壓";
 "Applying LED brightness" = "正在套用指示燈亮度";

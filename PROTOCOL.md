@@ -1,0 +1,225 @@
+# IQOS BLE protocol notes
+
+Reverse-engineering notes for the **IQOS ILUMA i ONE** over Bluetooth LE, as used
+by IQ Tool. Everything here is read-only unless a section says otherwise, and
+every register value quoted below comes from a capture on the author's own
+device (product code `42PT`, firmware `IQOS 4.1M SW v145.4.3`).
+
+The command layer (report framing, `get()` builder, counter offsets) was worked
+out by the **[iqos-scope](https://github.com/SabriEzzine/iqos-scope)** project and
+shipped in the `iqos` Rust crate v1.1.1. This file records what IQ Tool relies
+on, the parts of that crate that are **wrong**, and the details specific to a
+BLE transport.
+
+## Device
+
+| Field | Value |
+|-------|-------|
+| Advertised name | `IQOS ILUMA i ONE` |
+| USB VID/PID (for the wired sibling) | `0x2759` / `0x0003` |
+| Device Information service | `180A` |
+| Vendor service | `DAEBB240-B041-11E4-9E45-0002A5D5C51B` |
+| Battery characteristic | `F8A54120-B041-11E4-9BE7-0002A5D5C51B` |
+| SCP command/notify characteristic | `E16C6E20-B041-11E4-A4C3-0002A5D5C51B` |
+
+The battery characteristic is a plain GATT read: byte `[2]` is the charge
+percentage. It is the **only** value that works without the SCP channel, which is
+why battery survives when the command layer is broken.
+
+Everything else goes over the SCP characteristic: write a command frame, receive
+the reply as a notification on the same characteristic.
+
+## Framing
+
+Host → device, on the SCP characteristic:
+
+```
+00 <network> <class|a_lo> <a_hi> [args…] <crc8>
+```
+
+Device → host uses the same shape:
+
+```
+00 <network echo> <0x80|class<<2|a_lo> <a_hi> [payload…] <crc8>
+```
+
+- The register address is 10 bits split across two bytes: `a_lo = address & 3`
+  goes in the low two bits of byte 2, `a_hi = (address >> 2) & 0xFF` is byte 3.
+- `crc8` is CRC-8, polynomial `0x07`, init `0`, no reflection, no final XOR,
+  computed over **byte 2 up to and including the last payload byte** — that is,
+  everything except the leading `00`, the network byte, and the checksum itself.
+
+> **This offset is the single most common bug.** Including the checksum byte in
+> the range (`bytes[2...]` in Swift, `data[2:]` in Python) rejects every reply the
+> device sends, and because a rejected frame looks like "no answer yet", the
+> failure surfaces as a timeout on every register instead of as a decode error.
+
+### Reply classes (byte 2, `type = (byte2 & 0x3C) >> 2`)
+
+| type | name | shape |
+|------|------|-------|
+| 1 | scalar | 4 payload bytes |
+| 2 | text | up to 14 ASCII bytes, NUL/space padded |
+| 3 | block | 24 payload bytes |
+| 9 | refusal | `u32 code` in the first 4 payload bytes |
+
+A refusal is the device rejecting the command for that register. Codes observed
+on this firmware:
+
+| code | meaning |
+|------|---------|
+| `0x02` | register not readable on this network |
+| `0x03` | register exists but is write-only (or gated behind a selector) |
+
+A refusal is **not** an error in the transport. Treat it as an authoritative
+"this feature does not exist on this device" and surface it as such, rather than
+retrying or retrying-on-another-network.
+
+## Network byte
+
+The request network byte is echoed back in a device-specific encoding, so the
+reply's byte 1 must never be compared against the request's:
+
+| request network | echoed byte |
+|-----------------|-------------|
+| `0xC0` | `0xC0` |
+| `0xC9` | `0x08` |
+| `0xD2` | `0x51` |
+
+## Command classes
+
+| op byte | meaning | shape |
+|---------|---------|-------|
+| `0x00 \| a_lo` | plain read | `00 net op a_hi crc8` |
+| `0x04 \| a_lo` | parameterised read | `00 net op a_hi selector 00 00 00 crc8` |
+| `0x44 \| a_lo` | write | `00 net op a_hi value… crc8` |
+
+## Register map
+
+Only the registers below answered on this firmware. Everything in `0x89–0x8F`
+and `0x91–0xA7` refused with code `0x02` on all three networks.
+
+| register | net | class | contents |
+|----------|-----|-------|----------|
+| `0x00` | C0 | text | firmware block: `16 00 91 04 03 …` → `145.4.3` |
+| `0x0C` | C0 | text | internal serial, ASCII, e.g. `TSN0000FAKE001` |
+| `0x83` | C9 | scalar | u16 millivolts, e.g. `2437` → 2.437 V |
+| `0x84` | C0 | scalar | u16 hundredths °C, e.g. `1518` → 15.18 °C |
+| `0x86` | C9 | block | lifetime counters (see below) |
+| `0x88` | C9 | text | product code, ASCII, e.g. `42PT` |
+| `0x90` | C0 | scalar | u16, observed `3C 00` → 60; **not** the battery level |
+
+Everything else that answered is unconfirmed: `0x01`, `0x03`, `0x04`, `0x07`,
+`0x08`, `0x0B`, `0x10`, `0x11`, `0x17`, `0x80`, `0x81`, `0x82`, `0x85`, `0x87`.
+`0x85` returns a 24-byte block whose layout is a near-miss for the counter block:
+its first u16 does equal the lifetime sticks, but offsets 6 and 10 do not hold the
+heating time or the puff count. Reading counters out of `0x85` yields one correct
+number followed by two wrong ones, which is worse than an outright failure.
+
+`0x90` is often assumed to be the battery level. It is not: it read 60 on this
+device while the GATT battery characteristic reported 96 % and 93 % in the same
+session. Battery level comes from GATT only.
+
+### Register `0x86` — lifetime counters
+
+24-byte block, little endian, offsets into the payload:
+
+| offset | width | field |
+|--------|-------|-------|
+| 0 | u32 | lifetime sticks |
+| 4 | u16 | lifetime sticks, mirrored |
+| 6 | u32 | accumulated heating time in **quarter** seconds |
+| 10 | u32 | lifetime puffs |
+
+Observed: `a3 17 00 00` → 6051 sticks, `cc 39 3c 00` → 3 946 956 quarter
+seconds → 986 739 s, `8f 3d 01 00` → 81 295 puffs (13.43 puffs/stick).
+
+Two traps:
+
+- **These are 32-bit.** Puffs above 65535 are normal; a 16-bit read truncates
+  81295 to 15759 and looks like a plausible count.
+- The counters are **lifetime totals only**. There is no per-day history on the
+  device. Daily usage has to be derived by logging the totals over time and
+  differencing them.
+
+## Settings: write, then read back
+
+A `withResponse` write completes as soon as the GATT layer hands the frame over.
+It says nothing about whether the device accepted the setting. Every write below
+must be followed by a read of the same register, and a mismatch must be reported
+as a failure — otherwise the UI shows a state the device never took.
+
+| setting | register | read | write |
+|---------|----------|------|-------|
+| Auto Start | C9/`0x93` | `00 C9 07 24 01 00 00 00 22` | `00 C9 47 24 01 <v> 00 00 <crc>` |
+| Pause Mode | C9/`0x93` | `00 C9 07 24 02 00 00 00 18` | `00 C9 47 24 02 <v> 00 00 <crc>` |
+| Smart Gesture | C9/`0x93` | `00 C9 07 24 04 00 00 00 <crc>` | `00 C9 47 24 04 <v> 00 00 <crc>` |
+| FlexPuff | D2/`0x89` | `00 D2 05 22 03 00 00 00 17` | `00 D2 45 22 03 <v> 00 00 <crc>` |
+| FlexBattery mode | C9/`0x94` | `00 C9 00 25 FB` | `00 C9 44 25 <v> 00 00 00 <crc>` |
+| Brightness | C0/`0x8E` | `00 C0 02 23 C3` | `00 C0 46 23 <v> 00 00 00 <crc>` |
+| Vibration | C9/`0x8C` | `00 C9 00 23 E9` | `00 C9 44 23 10 00 <hi> <lo> <crc>` |
+| Lock / unlock | C9/`0x10` | `00 C9 00 04 1C` | see below |
+| Find My IQOS | C0/`0x89` | — | `00 C0 45 22 01 1E 00 00 C3` |
+
+Locking is a three-command sequence; a single write is ignored:
+
+```
+00 C9 44 04 02 FF 00 00 5A     lock:  set the flag
+00 C9 00 04 1C                 read it back
+00 C0 01 00 15                 confirm
+```
+
+Unlock sends `00 C9 44 04 00 00 00 00 5D` first, then the same two.
+
+### Availability on this firmware
+
+Verified refusals on `ILUMA i ONE` / v145.4.3:
+
+| setting | result |
+|---------|--------|
+| Brightness `C0/0x8E` | refusal `0x02` — feature is not exposed |
+| FlexPuff `D2/0x89` | refusal `0x03` — write-only on this model |
+| Charge-start vibration `C9/0x13` | not applicable (no holder in the one-piece form factor) |
+
+Capability gating therefore cannot live in one static table keyed on the model
+name. A model may answer, refuse, or refuse-with-a-different-code, and the
+authoritative answer is the reply the device actually sends.
+
+## Pitfalls in the `iqos` crate v1.1.1
+
+Six of its 33 frame constants carry checksums that do not match CRC-8 over the
+rest of the frame. Copying them verbatim produces commands the device silently
+drops.
+
+| constant | in the crate | correct |
+|----------|--------------|---------|
+| `SMARTGESTURE_ENABLE_COMMAND` | `…04 01 00 00 3C` | `…71` |
+| `SMARTGESTURE_DISABLE_COMMAND` | `…04 00 00 00 57` | `…1A` |
+| `FLEXPUFF_DISABLE_COMMAND` | `…03 00 00 00 0A` | `…61` |
+| `CONFIRMATION_COMMAND` | `00 C0 01 00 F6` | `00 C0 01 00 15` |
+| `LOAD_TELEMETRY_COMMAND` | `…01 01 75 D6` | `…2C` (constant unused here) |
+| `LOAD_TIMESTAMP_COMMAND` | `…00 04 38 EF` | `…E2` (constant unused here) |
+
+The FlexPuff one is the clearest tell: the disable constant is byte-identical to
+the enable constant, including the payload byte it is supposed to change.
+
+Build frames by computing CRC-8, never by pasting constants.
+
+## Transport rules
+
+- **One outstanding request at a time.** The SCP channel has no correlation id
+  beyond the echoed register; concurrent requests will steal each other's replies.
+- **Match replies by register**, not by arrival order. The channel also carries
+  unsolicited status frames; a reply only completes a request when its echoed
+  register matches the outstanding one. Drop anything else without disturbing the
+  pending request.
+- **A refusal is a valid reply.** Complete the request with it and let the parser
+  turn it into an `.unsupported` error naming the register.
+- **Never trust a write.** Read back (see above).
+- The counters block is 24 payload bytes; allow a longer timeout than scalars.
+
+## Scope
+
+This document covers reading state and the handful of settings IQ Tool exposes.
+It intentionally does not cover firmware updates, factory reset, or anything that
+affects heating or charging behaviour beyond the settings above.

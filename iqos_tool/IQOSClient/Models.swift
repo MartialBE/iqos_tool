@@ -158,14 +158,35 @@ public struct IQOSFlexBatterySettings: Codable, Equatable, Sendable {
 }
 
 public struct IQOSDiagnosticData: Codable, Equatable, Sendable {
-    public var totalSmokingCount: UInt16?
+    /// Lifetime sticks. 32-bit: the upper half is in use on well-used devices.
+    public var totalSticks: UInt32?
+    /// Lifetime puffs. Counts above 65535 are common, so this is 32-bit.
+    public var totalPuffs: UInt32?
+    /// Accumulated heating time, in seconds, over the device's lifetime.
+    public var usageSeconds: UInt32?
     public var daysUsed: UInt16?
     public var batteryVoltage: Float?
+    public var temperature: Float?
 
-    public init(totalSmokingCount: UInt16? = nil, daysUsed: UInt16? = nil, batteryVoltage: Float? = nil) {
-        self.totalSmokingCount = totalSmokingCount
+    public init(
+        totalSticks: UInt32? = nil,
+        totalPuffs: UInt32? = nil,
+        usageSeconds: UInt32? = nil,
+        daysUsed: UInt16? = nil,
+        batteryVoltage: Float? = nil,
+        temperature: Float? = nil
+    ) {
+        self.totalSticks = totalSticks
+        self.totalPuffs = totalPuffs
+        self.usageSeconds = usageSeconds
         self.daysUsed = daysUsed
         self.batteryVoltage = batteryVoltage
+        self.temperature = temperature
+    }
+
+    public var averagePuffsPerStick: Double? {
+        guard let totalSticks, totalSticks > 0, let totalPuffs else { return nil }
+        return Double(totalPuffs) / Double(totalSticks)
     }
 }
 
@@ -178,17 +199,15 @@ public struct IQOSFirmwareVersion: Codable, Equatable, CustomStringConvertible, 
     public var major: UInt8
     public var minor: UInt8
     public var patch: UInt8
-    public var year: UInt8
 
-    public init(major: UInt8, minor: UInt8, patch: UInt8, year: UInt8) {
+    public init(major: UInt8, minor: UInt8, patch: UInt8) {
         self.major = major
         self.minor = minor
         self.patch = patch
-        self.year = year
     }
 
     public var description: String {
-        "v\(major).\(minor).\(patch).\(year)"
+        "v\(major).\(minor).\(patch)"
     }
 }
 

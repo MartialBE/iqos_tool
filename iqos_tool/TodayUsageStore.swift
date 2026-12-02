@@ -32,11 +32,11 @@ enum TodayUsageStore {
     }
 
     @discardableResult
-    static func update(totalSmokingCount: UInt16, batteryLevel: UInt8?, date: Date = Date()) -> Bool {
+    static func update(totalSticks: UInt32, batteryLevel: UInt8?, date: Date = Date()) -> Bool {
         guard isWidgetSupportEnabled else { return true }
         var record = loadRecord()
         let day = dayIdentifier(for: date)
-        let currentTotal = Int(totalSmokingCount)
+        let currentTotal = Int(totalSticks)
         var baseline = record.baseline ?? currentTotal
 
         if record.day != day {

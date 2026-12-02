@@ -78,7 +78,10 @@
 "Today matches yesterday" = "Today matches yesterday";
 "Today Usage" = "Today Usage";
 "Today usage updated" = "Today usage updated";
-"Total Uses" = "Total Uses";
+"Total Sticks" = "Total Sticks";
+"Total Puffs" = "Total Puffs";
+"Puffs / Stick" = "Puffs / Stick";
+"Heating Time" = "Heating Time";
 "Unlock" = "Unlock";
 "Voltage" = "Voltage";
 "Applying LED brightness" = "Applying LED brightness";

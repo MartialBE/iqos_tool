@@ -1439,7 +1439,10 @@ private struct DiagnosticsPanelView: View {
                 InfoCell(title: "Product Number", value: viewModel.status?.productNumber ?? "--")
                 InfoCell(title: "Firmware", value: viewModel.status?.stickFirmware.description ?? "--")
                 InfoCell(title: "Days Used", value: viewModel.diagnostics?.daysUsed.map(String.init) ?? "--")
-                InfoCell(title: "Total Uses", value: viewModel.diagnostics?.totalSmokingCount.map(String.init) ?? "--")
+                InfoCell(title: "Total Sticks", value: viewModel.diagnostics?.totalSticks.map(String.init) ?? "--")
+                InfoCell(title: "Total Puffs", value: viewModel.diagnostics?.totalPuffs.map(String.init) ?? "--")
+                InfoCell(title: "Puffs / Stick", value: viewModel.puffsPerStickText)
+                InfoCell(title: "Heating Time", value: viewModel.heatingTimeText)
                 InfoCell(title: "Voltage", value: viewModel.voltageText)
                 InfoCell(title: "Serial Number", value: viewModel.connectedDevice?.deviceInfo.serialNumber ?? "--")
             }
@@ -1850,10 +1853,10 @@ private enum LocalUsageHistoryStore {
         snapshot(from: loadState(), date: date)
     }
 
-    static func update(totalSmokingCount: UInt16, date: Date = Date()) -> UsageSnapshot {
+    static func update(totalSticks: UInt32, date: Date = Date()) -> UsageSnapshot {
         var state = loadState()
         let day = dayIdentifier(for: date)
-        let currentTotal = Int(totalSmokingCount)
+        let currentTotal = Int(totalSticks)
         var baseline = state.baseline ?? currentTotal
 
         if state.day != day {
@@ -2072,6 +2075,18 @@ final class IQOSToolViewModel: ObservableObject {
             return String(format: "%.2f V", diagnosticVoltage)
         }
         return "--"
+    }
+
+    /// Mean puffs per stick over the device's lifetime.
+    var puffsPerStickText: String {
+        guard let average = diagnostics?.averagePuffsPerStick else { return "--" }
+        return String(format: "%.1f", average)
+    }
+
+    /// Lifetime accumulated heating time, shown in hours.
+    var heatingTimeText: String {
+        guard let seconds = diagnostics?.usageSeconds else { return "--" }
+        return String(format: "%.1f h", Double(seconds) / 3600.0)
     }
 
     var usageDifference: Int {
@@ -2416,7 +2431,7 @@ final class IQOSToolViewModel: ObservableObject {
                 diagnostics = try await device.readDiagnosis()
                 updateTodayUsageWidget()
                 status = try? await device.readDeviceStatus()
-                log("Diagnostics refreshed: total=\(diagnostics?.totalSmokingCount.map(String.init) ?? "nil"), days=\(diagnostics?.daysUsed.map(String.init) ?? "nil")")
+                log("Diagnostics refreshed: sticks=\(diagnostics?.totalSticks.map(String.init) ?? "nil"), puffs=\(diagnostics?.totalPuffs.map(String.init) ?? "nil"), usageSeconds=\(diagnostics?.usageSeconds.map(String.init) ?? "nil"), days=\(diagnostics?.daysUsed.map(String.init) ?? "nil")")
                 statusText = String(localized: "Diagnostics updated")
             } catch {
                 log("Diagnostics refresh failed: \(error)")
@@ -2568,6 +2583,10 @@ final class IQOSToolViewModel: ObservableObject {
             autoStartEnabled = (try? await device.readAutoStartEnabled()) ?? autoStartEnabled
         }
 
+        if supports(.smartGesture) {
+            smartGestureEnabled = (try? await device.readSmartGestureEnabled()) ?? smartGestureEnabled
+        }
+
         if supports(.vibration) {
             vibrationSettings = (try? await device.readVibrationSettings()) ?? vibrationSettings
         }
@@ -2579,20 +2598,46 @@ final class IQOSToolViewModel: ObservableObject {
         statusText = dataUpdatedStatusText()
     }
 
+    /// Re-read the settings that the control surface mirrors.
+    ///
+    /// Toggles flip their bound value before the write is attempted, so a refused
+    /// write would otherwise leave the UI showing a state the device never accepted.
+    private func reloadSettingsFromDevice() async {
+        guard let device else { return }
+
+        selectedBrightness = (try? await device.readBrightness()) ?? selectedBrightness
+        if supports(.flexPuff) {
+            flexPuffEnabled = (try? await device.readFlexPuffEnabled()) ?? flexPuffEnabled
+        }
+        if supports(.flexBattery), let settings = try? await device.readFlexBatterySettings() {
+            flexBatteryMode = settings.mode
+            pauseModeEnabled = settings.pauseMode ?? false
+        }
+        if supports(.autoStart) {
+            autoStartEnabled = (try? await device.readAutoStartEnabled()) ?? autoStartEnabled
+        }
+        if supports(.smartGesture) {
+            smartGestureEnabled = (try? await device.readSmartGestureEnabled()) ?? smartGestureEnabled
+        }
+        if supports(.vibration) {
+            vibrationSettings = (try? await device.readVibrationSettings()) ?? vibrationSettings
+        }
+    }
+
     private func updateTodayUsageWidget() {
-        guard let totalSmokingCount = diagnostics?.totalSmokingCount else {
-            consoleLog("Usage update skipped: diagnostics totalSmokingCount is nil")
+        guard let totalSticks = diagnostics?.totalSticks else {
+            consoleLog("Usage update skipped: diagnostics totalSticks is nil")
             if TodayUsageStore.isWidgetSupportEnabled && !TodayUsageStore.touch(batteryLevel: batteryLevel) {
                 consoleLog("Widget usage heartbeat failed: App Group container unavailable")
             }
             return
         }
-        usageSnapshot = LocalUsageHistoryStore.update(totalSmokingCount: totalSmokingCount)
+        usageSnapshot = LocalUsageHistoryStore.update(totalSticks: totalSticks)
         // Widget support is disabled for this release; local history remains active.
         guard TodayUsageStore.isWidgetSupportEnabled else { return }
-        if TodayUsageStore.update(totalSmokingCount: totalSmokingCount, batteryLevel: batteryLevel) {
-            consoleLog("Widget usage updated with total=\(totalSmokingCount)")
-            log("Widget usage updated with total=\(totalSmokingCount)")
+        if TodayUsageStore.update(totalSticks: totalSticks, batteryLevel: batteryLevel) {
+            consoleLog("Widget usage updated with total=\(totalSticks)")
+            log("Widget usage updated with total=\(totalSticks)")
         } else {
             consoleLog("Widget usage update failed: App Group container unavailable")
             log("Widget usage update failed: App Group container unavailable")
@@ -2719,6 +2764,9 @@ final class IQOSToolViewModel: ObservableObject {
                 log("Command succeeded: \(successMessage)")
             } catch {
                 log("Command failed: \(error)")
+                // The write was refused, so put the controls back on the values the
+                // device actually reports before showing the error.
+                await reloadSettingsFromDevice()
                 show(error)
             }
             isBusy = false
@@ -2801,10 +2849,30 @@ final class IQOSToolViewModel: ObservableObject {
         } else {
             lines.append("connectedRSSI: nil")
         }
-        if let totalSmokingCount = diagnostics?.totalSmokingCount {
-            lines.append("diagnostics.totalSmokingCount: \(totalSmokingCount)")
+        if let totalSticks = diagnostics?.totalSticks {
+            lines.append("diagnostics.totalSticks: \(totalSticks)")
         } else {
-            lines.append("diagnostics.totalSmokingCount: nil")
+            lines.append("diagnostics.totalSticks: nil")
+        }
+        if let totalPuffs = diagnostics?.totalPuffs {
+            lines.append("diagnostics.totalPuffs: \(totalPuffs)")
+        } else {
+            lines.append("diagnostics.totalPuffs: nil")
+        }
+        if let usageSeconds = diagnostics?.usageSeconds {
+            lines.append("diagnostics.usageSeconds: \(usageSeconds)")
+        } else {
+            lines.append("diagnostics.usageSeconds: nil")
+        }
+        if let averagePuffsPerStick = diagnostics?.averagePuffsPerStick {
+            lines.append(String(format: "diagnostics.averagePuffsPerStick: %.2f", averagePuffsPerStick))
+        } else {
+            lines.append("diagnostics.averagePuffsPerStick: nil")
+        }
+        if let temperature = diagnostics?.temperature {
+            lines.append(String(format: "diagnostics.temperature: %.2f", temperature))
+        } else {
+            lines.append("diagnostics.temperature: nil")
         }
         if let daysUsed = diagnostics?.daysUsed {
             lines.append("diagnostics.daysUsed: \(daysUsed)")

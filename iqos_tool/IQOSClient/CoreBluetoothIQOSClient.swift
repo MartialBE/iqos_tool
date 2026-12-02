@@ -250,9 +250,15 @@ public final class CoreBluetoothIQOSTransport: NSObject, IQOSTransport, @uncheck
     private var batteryCharacteristic: CBCharacteristic?
     private var scpControlCharacteristic: CBCharacteristic?
     private var readContinuations: [CBUUID: CheckedContinuation<[UInt8], Error>] = [:]
-    private var notificationContinuation: CheckedContinuation<[UInt8], Error>?
-    private var notificationTimeoutTask: Task<Void, Never>?
+    private var pendingReply: PendingReply?
     private var writeContinuation: CheckedContinuation<Void, Error>?
+
+    /// A read awaiting the notification carrying its register reply.
+    private struct PendingReply {
+        let register: UInt16
+        let continuation: CheckedContinuation<IQOSFrame, Error>
+        let timeoutTask: Task<Void, Never>
+    }
     private var writeTimeoutTask: Task<Void, Never>?
     private var discoveryContinuation: CheckedContinuation<Void, Error>?
 
@@ -275,34 +281,45 @@ public final class CoreBluetoothIQOSTransport: NSObject, IQOSTransport, @uncheck
         return frame[2]
     }
 
-    public func request(_ command: [UInt8], timeout: TimeInterval = 5) async throws -> [UInt8] {
+    public func request(
+        _ command: [UInt8],
+        register: Register,
+        timeout: TimeInterval = 5
+    ) async throws -> IQOSFrame {
+        let address = register.address
         return try await withCheckedThrowingContinuation { continuation in
-            if notificationContinuation != nil {
+            if pendingReply != nil {
                 continuation.resume(throwing: IQOSError.transport("another request is already waiting for a response"))
                 return
             }
 
-            notificationContinuation = continuation
-            notificationTimeoutTask = Task { [weak self] in
+            let timeoutTask = Task { [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
-                guard let self, self.notificationContinuation != nil else { return }
-                self.notificationContinuation?.resume(throwing: IQOSError.timeout)
-                self.notificationContinuation = nil
-                self.notificationTimeoutTask = nil
+                guard let self, let pending = self.pendingReply, pending.register == address else { return }
+                self.pendingReply = nil
+                pending.continuation.resume(throwing: IQOSError.timeout)
             }
+            pendingReply = PendingReply(
+                register: address,
+                continuation: continuation,
+                timeoutTask: timeoutTask
+            )
+
             Task {
                 do {
-                    try await send(command)
+                    try await self.send(command)
                 } catch {
-                    if self.notificationContinuation != nil {
-                        self.notificationTimeoutTask?.cancel()
-                        self.notificationTimeoutTask = nil
-                        self.notificationContinuation = nil
-                        continuation.resume(throwing: error)
-                    }
+                    self.failPendingReply(error)
                 }
             }
         }
+    }
+
+    private func failPendingReply(_ error: Error) {
+        guard let pending = pendingReply else { return }
+        pendingReply = nil
+        pending.timeoutTask.cancel()
+        pending.continuation.resume(throwing: error)
     }
 
     public func send(_ command: [UInt8]) async throws {
@@ -399,30 +416,65 @@ extension CoreBluetoothIQOSTransport: CBPeripheralDelegate {
             return
         }
 
-        if characteristic.uuid == CBUUID(string: IQOSProtocol.scpControlCharacteristicUUID),
-           let continuation = notificationContinuation {
-            notificationTimeoutTask?.cancel()
-            notificationTimeoutTask = nil
-            notificationContinuation = nil
-            continuation.resume(returning: [UInt8](characteristic.value ?? Data()))
+        if characteristic.uuid == CBUUID(string: IQOSProtocol.scpControlCharacteristicUUID) {
+            handleNotification([UInt8](characteristic.value ?? Data()))
             return
         }
-
         guard let value = characteristic.value.flatMap({ String(data: $0, encoding: .utf8) }) else {
             return
         }
+        let trimmed = value.trimmingCharacters(in: CharacterSet(charactersIn: "\0"))
         switch characteristic.uuid {
         case CBUUID(string: IQOSProtocol.modelNumberCharacteristicUUID):
-            deviceInfo.modelNumber = value
+            deviceInfo.modelNumber = trimmed
         case CBUUID(string: IQOSProtocol.serialNumberCharacteristicUUID):
-            deviceInfo.serialNumber = value
+            deviceInfo.serialNumber = trimmed
         case CBUUID(string: IQOSProtocol.softwareRevisionCharacteristicUUID):
-            deviceInfo.softwareRevision = value
+            deviceInfo.softwareRevision = trimmed
         case CBUUID(string: IQOSProtocol.manufacturerNameCharacteristicUUID):
-            deviceInfo.manufacturerName = value
+            deviceInfo.manufacturerName = trimmed
         default:
             break
         }
+    }
+
+    /// Resolve a notification against the outstanding request.
+    ///
+    /// The SCP channel also carries asynchronous status frames, so a reply only
+    /// completes a request when its echoed register matches; every other frame is
+    /// dropped without disturbing the pending request.
+    private func handleNotification(_ raw: [UInt8]) {
+        guard let frame = IQOSFrame(raw: raw) else {
+            Self.log("Dropped undecodable frame: \(Self.hex(raw))")
+            return
+        }
+        guard let pending = pendingReply else {
+            Self.log("Dropped unsolicited frame for register \(Self.hex(frame.register))")
+            return
+        }
+        guard pending.register == frame.register else {
+            Self.log(
+                "Dropped frame for register \(Self.hex(frame.register)), "
+                    + "waiting for \(Self.hex(pending.register))"
+            )
+            return
+        }
+
+        pendingReply = nil
+        pending.timeoutTask.cancel()
+        pending.continuation.resume(returning: frame)
+    }
+
+    private static func hex(_ value: UInt16) -> String {
+        String(format: "0x%02X", value)
+    }
+
+    private static func hex(_ bytes: [UInt8]) -> String {
+        bytes.map { String(format: "%02x", $0) }.joined(separator: " ")
+    }
+
+    private static func log(_ message: String) {
+        print("[IQOS BLE] \(message)")
     }
 
     public func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {

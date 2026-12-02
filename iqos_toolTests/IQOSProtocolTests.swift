@@ -1,118 +1,285 @@
 import XCTest
 @testable import iqos_tool
 
+/// Fixtures are real captures from an IQOS ILUMA i ONE
+/// (product code `42PT`, firmware `IQOS 4.1M SW v145.4.3`).
+///
+/// Frames marked *synthetic* are not something this device ever sent: it refuses
+/// those registers (see `testRefusedRegistersSurfaceAsUnsupported`). They exist
+/// only to pin the parser's bit layout for the models that do answer.
 final class IQOSProtocolTests: XCTestCase {
-    func testParsesBrightness() throws {
+    private func frame(_ bytes: [UInt8]) throws -> IQOSFrame {
+        try XCTUnwrap(IQOSFrame(raw: bytes), "frame should decode")
+    }
+
+    // MARK: - Frame decoding
+
+    func testDecodesRegisterAndRejectsBadCRC() throws {
+        // Capture: `get(0xC9, 0x86)`, the 24 byte lifetime counter block.
+        let captured = try frame([
+            0x00, 0x08, 0x8E, 0x21,
+            0xA3, 0x17, 0x00, 0x00, 0xA3, 0x17, 0xCC, 0x39, 0x3C, 0x00, 0x8F,
+            0x3D, 0x01, 0x00, 0x12, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x9B
+        ])
+        XCTAssertEqual(captured.register, 0x86)
+        XCTAssertEqual(captured.networkEcho, 0x08)
+        XCTAssertEqual(captured.payload.count, 24)
+        XCTAssertEqual(captured.raw.count, 29)
+
+        // The same frame with a corrupted CRC must not decode.
+        var corrupted = captured.raw
+        corrupted[corrupted.count - 1] = 0x00
+        XCTAssertNil(IQOSFrame(raw: corrupted))
+    }
+
+    /// The CRC covers byte 2 up to the byte *before* the checksum. Including the
+    /// trailing byte, or excluding the last payload byte, rejects every real
+    /// frame, so both directions are pinned here.
+    func testChecksumCoversHeaderThroughLastPayloadByte() throws {
+        XCTAssertNoThrow(
+            try frame([0x00, 0xC0, 0x84, 0x24, 0x3C, 0x00, 0x00, 0x00, 0xE2])
+        )
+        // CRC computed over `...payload` without the final payload byte.
+        XCTAssertNil(IQOSFrame(raw: [0x00, 0xC0, 0x84, 0x24, 0x3C, 0x00, 0x00, 0x00, 0x00]))
+        // Truncated frame.
+        XCTAssertNil(IQOSFrame(raw: [0x00, 0xC0, 0x84]))
+        // Frames that do not start with the `0x00` prefix.
+        XCTAssertNil(IQOSFrame(raw: [0x01, 0xC0, 0x84, 0x24, 0x3C, 0x00, 0x00, 0x00, 0xE2]))
+    }
+
+    /// The net byte is echoed in a device specific encoding, so decoding must not
+    /// depend on it: net `0xC0` echoes `0xC0`, `0xC9` echoes `0x08`, `0xD2` echoes `0x51`.
+    func testDecodesAcrossNetworkEchoes() throws {
+        let c0 = try frame([0x00, 0xC0, 0x84, 0x24, 0x3C, 0x00, 0x00, 0x00, 0xE2])
+        let c9 = try frame([0x00, 0x08, 0x87, 0x20, 0x85, 0x09, 0x00, 0x00, 0x12])
+        let d2 = try frame([0x00, 0x51, 0x84, 0x22, 0x34, 0x32, 0x50, 0x54, 0x89])
+
+        XCTAssertEqual(c0.register, 0x90)
+        XCTAssertEqual(c9.register, 0x83)
+        XCTAssertEqual(d2.register, 0x88)
+        XCTAssertEqual(c0.networkEcho, 0xC0)
+        XCTAssertEqual(c9.networkEcho, 0x08)
+        XCTAssertEqual(d2.networkEcho, 0x51)
+    }
+
+    // MARK: - Counters
+
+    /// Lifetime counters are 32-bit: on this device puffs straddle the 16-bit
+    /// boundary, so a 16-bit read silently truncates to 15759 instead of 81295.
+    func testParsesLifetimeCounters() throws {
+        let counters = try IQOSProtocolParser.counters(
+            from: frame([
+                0x00, 0x08, 0x8E, 0x21,
+                0xA3, 0x17, 0x00, 0x00, 0xA3, 0x17, 0xCC, 0x39, 0x3C, 0x00, 0x8F,
+                0x3D, 0x01, 0x00, 0x12, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x9B
+            ])
+        )
+
+        XCTAssertEqual(counters.sticks, 6051)
+        XCTAssertEqual(counters.puffs, 81295)
+        XCTAssertEqual(counters.usageSeconds, 986_739)
+        XCTAssertEqual(try XCTUnwrap(counters.puffsPerStick), 13.4, accuracy: 0.05)
+    }
+
+    func testCounterBlockRejectsRejectionFrame() throws {
+        let rejection = try frame([0x00, 0x08, 0xA6, 0x23, 0x02, 0x00, 0x00, 0x00, 0xCF])
+        XCTAssertTrue(rejection.isRejection)
+        XCTAssertEqual(rejection.rejectionCode, 2)
+        XCTAssertThrowsError(try IQOSProtocolParser.counters(from: rejection))
+    }
+
+    // MARK: - Scalars
+
+    func testParsesVoltageAndTemperature() throws {
         XCTAssertEqual(
-            try IQOSProtocolParser.brightness(from: [0x00, 0xC0, 0x86, 0x23, 0x64, 0, 0, 0, 0]),
-            .high
+            try IQOSProtocolParser.voltage(from: frame([0x00, 0x08, 0x87, 0x20, 0x71, 0x09, 0x00, 0x00, 0x49])),
+            2.417,
+            accuracy: 0.0001
         )
         XCTAssertEqual(
-            try IQOSProtocolParser.brightness(from: [0x00, 0xC0, 0x86, 0x23, 0x1E, 0, 0, 0, 0]),
-            .low
+            try IQOSProtocolParser.temperature(from: frame([0x00, 0xC0, 0x84, 0x21, 0xEE, 0x05, 0x00, 0x00, 0x2E])),
+            15.18,
+            accuracy: 0.001
         )
     }
 
-    func testParsesFlexPuff() throws {
-        XCTAssertTrue(try IQOSProtocolParser.flexPuffEnabled(from: [0x00, 0x90, 0x85, 0x22, 0x03, 0x01, 0, 0, 0]))
-        XCTAssertFalse(try IQOSProtocolParser.flexPuffEnabled(from: [0x00, 0x90, 0x85, 0x22, 0x03, 0x00, 0, 0, 0]))
+    func testParsesBatteryPercentage() throws {
+        let battery = try frame([0x00, 0xC0, 0x84, 0x24, 0x3C, 0x00, 0x00, 0x00, 0xE2])
+        XCTAssertEqual(battery.register, 0x90)
+        XCTAssertEqual(battery.uint16(at: 0), 60)
     }
 
-    func testParsesFlexBatteryAndPauseMode() throws {
+    func testParsesSerialAndProductCode() throws {
         XCTAssertEqual(
-            try IQOSProtocolParser.flexBatteryMode(from: [0x00, 0x08, 0x84, 0x25, 0x01, 0, 0, 0, 0]),
-            .eco
-        )
-        XCTAssertTrue(try IQOSProtocolParser.pauseMode(from: [0x00, 0x08, 0x87, 0x24, 0x02, 0x01, 0, 0, 0]))
-    }
-
-    func testParsesVibrationSettings() throws {
-        let settings = try IQOSProtocolParser.vibrationSettings(
-            from: [0x00, 0x08, 0x84, 0x23, 0x10, 0x00, 0x01, 0x10, 0x77],
-            model: .ilumaOne
-        )
-
-        XCTAssertTrue(settings.whenHeatingStart)
-        XCTAssertFalse(settings.whenStartingToUse)
-        XCTAssertFalse(settings.whenPuffEnd)
-        XCTAssertTrue(settings.whenManuallyTerminated)
-    }
-
-    func testBuildsVibrationUpdateCommand() throws {
-        let commands = try IQOSProtocol.vibrationCommands(
-            for: IQOSVibrationSettings(
-                whenHeatingStart: true,
-                whenStartingToUse: false,
-                whenPuffEnd: true,
-                whenManuallyTerminated: false
+            try IQOSProtocolParser.productNumber(
+                from: frame([
+                    0x00, 0xC0, 0x88, 0x03,
+                    0x54, 0x53, 0x4E, 0x30, 0x30, 0x30, 0x30, 0x46, 0x41, 0x4B, 0x45, 0x30, 0x30, 0x31,
+                    0x77
+                ])
             ),
-            model: .ilumaOne
+            "TSN0000FAKE001"
         )
-
-        XCTAssertEqual(commands, [[0x00, 0xC9, 0x44, 0x23, 0x10, 0x00, 0x01, 0x01, 0x65]])
+        XCTAssertEqual(
+            try IQOSProtocolParser.productNumber(from: frame([0x00, 0x51, 0x84, 0x22, 0x34, 0x32, 0x50, 0x54, 0x89])),
+            "42PT"
+        )
     }
 
-    func testBuildsHolderChargeStartVibrationCommands() throws {
-        let commands = try IQOSProtocol.vibrationCommands(
-            for: IQOSVibrationSettings(
-                whenChargingStart: true,
-                whenHeatingStart: true,
-                whenStartingToUse: false,
-                whenPuffEnd: false,
-                whenManuallyTerminated: false
-            ),
-            model: .iluma
-        )
-
-        XCTAssertEqual(commands.count, 8)
-        XCTAssertEqual(commands[1], [0x01, 0xC9, 0x4F, 0x04, 0x5B, 0x04, 0x00, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
-    }
-
-    func testParsesFirmwareAndProductNumber() throws {
+    /// The firmware block carries no year; `91 04 03` must decode to 145.4.3 to
+    /// agree with the GATT software revision string `IQOS 4.1M SW v145.4.3`.
+    func testParsesFirmwareVersion() throws {
         let firmware = try IQOSProtocolParser.firmwareVersion(
-            from: [0x00, 0x08, 0x88, 0x00, 0x00, 0x00, 0x01, 0x02, 0x03, 0x19],
-            kind: .holder
+            from: frame([
+                0x00, 0xC0, 0x88, 0x00,
+                0x16, 0x00, 0x91, 0x04, 0x03, 0xAA, 0x87, 0xC0, 0x01, 0x11, 0x09, 0x02, 0x00, 0x06,
+                0x3D
+            ])
         )
-        XCTAssertEqual(firmware.description, "v1.2.3.25")
-
-        let bytes = [UInt8]([0x00, 0xC0, 0x88, 0x03]) + Array("ABCD123456".utf8) + [0xAA]
-        XCTAssertEqual(try IQOSProtocolParser.productNumber(from: bytes, kind: .stick), "ABCD123456")
+        XCTAssertEqual(firmware.major, 145)
+        XCTAssertEqual(firmware.minor, 4)
+        XCTAssertEqual(firmware.patch, 3)
+        XCTAssertEqual(firmware.description, "v145.4.3")
     }
 
-    func testAccumulatesDiagnosisFrames() throws {
-        var data = IQOSDiagnosticData()
-        data = try IQOSProtocolParser.diagnosis(
-            accumulating: data,
-            from: [0x00, 0x08, 0x80, 0x02, 0x1E, 0x00, 0x00, 0x00]
-        )
-        data = try IQOSProtocolParser.diagnosis(
-            accumulating: data,
-            from: [0x00, 0x08, 0x88, 0x21, 0x00, 0xE8, 0x0F, 0x00, 0x00]
-        )
+    // MARK: - Settings
 
-        XCTAssertEqual(data.daysUsed, 30)
-        XCTAssertEqual(data.batteryVoltage, 4.072)
+    /// Synthetic: this device refuses FlexPuff. The payload is `selector flag 00 00`,
+    /// so only `payload[1]` may drive the result.
+    func testParsesFlexPuff() throws {
+        XCTAssertTrue(
+            try IQOSProtocolParser.flexPuffEnabled(
+                from: frame([0x00, 0x51, 0x85, 0x22, 0x03, 0x01, 0x00, 0x00, 0x90])
+            )
+        )
+        XCTAssertFalse(
+            try IQOSProtocolParser.flexPuffEnabled(
+                from: frame([0x00, 0x51, 0x85, 0x22, 0x03, 0x00, 0x00, 0x00, 0xFB])
+            )
+        )
     }
 
-    func testAccumulatesTelemetryDiagnosisFrame() throws {
-        let data = try IQOSProtocolParser.diagnosis(
-            accumulating: IQOSDiagnosticData(),
-            from: [
-                0x00, 0x08, 0x90, 0x22, 0x01, 0x01,
-                0x00, 0x00, 0x00, 0x00, 0x7B, 0x00, 0x00, 0x8E,
-                0x00, 0x00, 0x00, 0x00, 0x2D, 0x00, 0x00, 0x17,
-                0x00, 0x00, 0x00, 0x00, 0x11, 0x00, 0x00, 0x99,
-                0x00, 0x00, 0x00, 0x00, 0x22, 0x00, 0x00, 0x98
-            ]
+    /// Synthetic: Auto Start and Pause Mode share register `0xC9/0x93` and are told
+    /// apart by the echoed setting id, which a reply must not be allowed to swap.
+    func testParsesSharedGestureRegister() throws {
+        let autoStartOn = try frame([0x00, 0xC0, 0x87, 0x24, 0x01, 0x01, 0x00, 0x00, 0xA5])
+        XCTAssertTrue(
+            try IQOSProtocolParser.gestureFlag(
+                from: autoStartOn,
+                selector: IQOSProtocol.Selector.autoStart,
+                label: "Auto Start"
+            )
         )
 
-        XCTAssertEqual(data.totalSmokingCount, 123)
-        XCTAssertEqual(data.daysUsed, 45)
+        let pauseModeOff = try frame([0x00, 0xC0, 0x87, 0x24, 0x02, 0x00, 0x00, 0x00, 0xF4])
+        XCTAssertFalse(
+            try IQOSProtocolParser.gestureFlag(
+                from: pauseModeOff,
+                selector: IQOSProtocol.Selector.pauseMode,
+                label: "Pause Mode"
+            )
+        )
+
+        // A Pause Mode reply must not be accepted as an Auto Start reply.
+        XCTAssertThrowsError(
+            try IQOSProtocolParser.gestureFlag(
+                from: autoStartOn,
+                selector: IQOSProtocol.Selector.pauseMode,
+                label: "Pause Mode"
+            )
+        )
+    }
+
+    /// Registers the firmware refuses must surface as `unsupported`, not as a
+    /// decode failure or as a silent nil. Both fixtures are real refusals.
+    func testRefusedRegistersSurfaceAsUnsupported() throws {
+        // Brightness `0xC0/0x8E`, refused with code 2.
+        let brightness = try frame([0x00, 0xC0, 0xA6, 0x23, 0x02, 0x00, 0x00, 0x00, 0xCF])
+        XCTAssertTrue(brightness.isRejection)
+        XCTAssertThrowsError(try IQOSProtocolParser.brightness(from: brightness)) { error in
+            guard case IQOSError.unsupported = error else {
+                return XCTFail("expected .unsupported, got \(error)")
+            }
+        }
+
+        // FlexPuff `0xD2/0x89`, refused with code 3.
+        let flexPuff = try frame([0x00, 0x51, 0xA5, 0x22, 0x03, 0x00, 0x00, 0x00, 0xC0])
+        XCTAssertEqual(flexPuff.rejectionCode, 3)
+        XCTAssertThrowsError(try IQOSProtocolParser.flexPuffEnabled(from: flexPuff)) { error in
+            guard case IQOSError.unsupported = error else {
+                return XCTFail("expected .unsupported, got \(error)")
+            }
+        }
+    }
+
+    // MARK: - Frame construction
+
+    func testBuildsRequestsMatchingCapture() {
+        XCTAssertEqual(
+            IQOSProtocol.read(Register(network: 0xC9, address: 0x86)),
+            [0x00, 0xC9, 0x02, 0x21, 0xCD]
+        )
+        XCTAssertEqual(
+            IQOSProtocol.read(Register(network: 0xC0, address: 0x90)),
+            [0x00, 0xC0, 0x00, 0x24, 0xFC]
+        )
+        XCTAssertEqual(
+            IQOSProtocol.read(Register(network: 0xC9, address: 0x83)),
+            [0x00, 0xC9, 0x03, 0x20, 0xDF]
+        )
+        XCTAssertEqual(
+            IQOSProtocol.read(Register(network: 0xD2, address: 0x88)),
+            [0x00, 0xD2, 0x00, 0x22, 0xEE]
+        )
+        XCTAssertEqual(
+            IQOSProtocol.read(
+                Register(network: 0xC0, address: 0x93),
+                selector: IQOSProtocol.Selector.autoStart
+            ),
+            [0x00, 0xC0, 0x07, 0x24, 0x01, 0x00, 0x00, 0x00, 0x22]
+        )
+    }
+
+    /// The request carries the register in the same two bytes a reply echoes, so a
+    /// reply synthesized from each builder output must decode back to that register.
+    /// This pins the address split (`a_lo = address & 3`, `a_hi = address >> 2`).
+    func testRequestRegisterEncodingRoundTrips() throws {
+        let registers = [
+            IQOSProtocol.voltageRegister,
+            IQOSProtocol.temperatureRegister,
+            IQOSProtocol.countersRegister,
+            IQOSProtocol.serialRegister,
+            IQOSProtocol.productCodeRegister,
+            IQOSProtocol.firmwareRegister
+        ]
+        for register in registers {
+            let request = IQOSProtocol.read(register)
+            XCTAssertEqual(request[2] & 0x03, register.addressLow)
+            XCTAssertEqual(request[3], register.addressHigh)
+
+            // Rebuild a minimal reply: `80 | a_lo`, echoed a_hi, one payload byte.
+            var reply: [UInt8] = [0x00, register.network, 0x80 | register.addressLow, register.addressHigh, 0x00]
+            reply.append(IQOSProtocol.crc8(reply[2...]))
+            XCTAssertEqual(try frame(reply).register, register.address)
+        }
     }
 
     func testModelDetectionOrder() {
         XCTAssertEqual(IQOSDeviceModel(localName: "IQOS ILUMA i PRIME"), .ilumaIPrime)
         XCTAssertEqual(IQOSDeviceModel(localName: "IQOS ILUMA i ONE"), .ilumaIOne)
         XCTAssertEqual(IQOSDeviceModel(localName: "IQOS ILUMA PRIME"), .ilumaPrime)
+    }
+
+    /// FlexPuff is ILUMA i / i PRIME only; this device refuses `0xD2/0x89`, so the
+    /// capability table must not advertise it for the ONE form factor.
+    func testCapabilityTableMatchesHardware() {
+        XCTAssertFalse(IQOSDeviceModel.ilumaIOne.supports(.flexPuff))
+        XCTAssertFalse(IQOSDeviceModel.ilumaOne.supports(.flexPuff))
+        XCTAssertTrue(IQOSDeviceModel.ilumaI.supports(.flexPuff))
+        XCTAssertTrue(IQOSDeviceModel.ilumaIPrime.supports(.flexPuff))
+        XCTAssertTrue(IQOSDeviceModel.ilumaIOne.supports(.autoStart))
+        XCTAssertFalse(IQOSDeviceModel.ilumaIOne.supports(.chargeStartVibration))
     }
 }
