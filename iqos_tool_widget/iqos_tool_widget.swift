@@ -1,224 +1,137 @@
-import Foundation
 import SwiftUI
 import WidgetKit
 
-private enum WidgetUsageStore {
-    static let appGroupIdentifier = "group.iqos-tool.iqos-tool"
-    static let widgetKind = "iqos_today_usage_widget"
-    static let controlWidgetKind = "iqos_control_widget"
-
-    private static let fileName = "today-usage.json"
-
-    private struct UsageRecord: Codable {
-        let todayCount: Int
-        let batteryLevel: UInt8?
-        let lastUpdated: TimeInterval?
-    }
-
-    static func snapshot() -> TodayUsageEntry {
-        guard let fileURL else {
-            return TodayUsageEntry(date: Date(), count: 0, batteryLevel: nil, updatedAt: nil)
-        }
-
-        do {
-            let data = try Data(contentsOf: fileURL)
-            let record = try JSONDecoder().decode(UsageRecord.self, from: data)
-            let updatedAt = record.lastUpdated.map(Date.init(timeIntervalSince1970:)) ?? fileModificationDate(fileURL)
-            return TodayUsageEntry(date: Date(), count: record.todayCount, batteryLevel: record.batteryLevel, updatedAt: updatedAt)
-        } catch {
-            return TodayUsageEntry(date: Date(), count: 0, batteryLevel: nil, updatedAt: nil)
-        }
-    }
-
-    private static var fileURL: URL? {
-        for identifier in candidateAppGroupIdentifiers {
-            if let containerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier) {
-                return containerURL.appendingPathComponent(fileName, isDirectory: false)
-            }
-        }
-        return nil
-    }
-
-    private static var candidateAppGroupIdentifiers: [String] {
-        var identifiers = [appGroupIdentifier]
-        if let bundleIdentifier = Bundle.main.bundleIdentifier {
-            if bundleIdentifier.hasSuffix(".widget") {
-                identifiers.append("group.\(String(bundleIdentifier.dropLast(".widget".count)))")
-            }
-            identifiers.append("group.\(bundleIdentifier)")
-        }
-        return Array(NSOrderedSet(array: identifiers)) as? [String] ?? identifiers
-    }
-
-    private static func fileModificationDate(_ fileURL: URL) -> Date? {
-        try? FileManager.default
-            .attributesOfItem(atPath: fileURL.path)[.modificationDate] as? Date
-    }
-}
-
-struct TodayUsageEntry: TimelineEntry {
+/// The widget reads one small JSON file written by the app: today's numbers, the
+/// streak and the battery of each paired device. It deliberately does not open the
+/// ledger, so the extension never has to understand the data model or its migration.
+struct IQOSStatsEntry: TimelineEntry {
     let date: Date
-    let count: Int
-    let batteryLevel: UInt8?
-    let updatedAt: Date?
+    let snapshot: WidgetSnapshot
 }
 
-struct TodayUsageProvider: TimelineProvider {
-    func placeholder(in context: Context) -> TodayUsageEntry {
-        TodayUsageEntry(date: Date(), count: 0, batteryLevel: nil, updatedAt: nil)
+struct IQOSStatsProvider: TimelineProvider {
+    func placeholder(in context: Context) -> IQOSStatsEntry {
+        IQOSStatsEntry(date: Date(), snapshot: .placeholder)
     }
 
-    func getSnapshot(in context: Context, completion: @escaping (TodayUsageEntry) -> Void) {
-        completion(WidgetUsageStore.snapshot())
+    func getSnapshot(in context: Context, completion: @escaping (IQOSStatsEntry) -> Void) {
+        completion(IQOSStatsEntry(date: Date(), snapshot: WidgetBridge.load()))
     }
 
-    func getTimeline(in context: Context, completion: @escaping (Timeline<TodayUsageEntry>) -> Void) {
-        let entry = WidgetUsageStore.snapshot()
-        let nextRefresh = Calendar.current.date(byAdding: .minute, value: 30, to: Date()) ?? Date().addingTimeInterval(1800)
-        completion(Timeline(entries: [entry], policy: .after(nextRefresh)))
+    func getTimeline(in context: Context, completion: @escaping (Timeline<IQOSStatsEntry>) -> Void) {
+        let entry = IQOSStatsEntry(date: Date(), snapshot: WidgetBridge.load())
+        // The app reloads the timeline on every successful read; the 30 minute
+        // fallback only refreshes the "x minutes ago" text.
+        let next = Date().addingTimeInterval(30 * 60)
+        completion(Timeline(entries: [entry], policy: .after(next)))
     }
 }
 
-struct TodayUsageWidgetView: View {
-    var entry: TodayUsageEntry
+struct IQOSStatsWidgetView: View {
+    @Environment(\.widgetFamily) private var family
+    let entry: IQOSStatsEntry
+
+    private var today: UsageTotals { entry.snapshot.today }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                Image(systemName: "flame")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.orange)
-                Text("Today")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+        switch family {
+        case .accessoryInline:
+            Text("\(today.sticks) sticks · \(today.puffs) puffs")
+        case .accessoryRectangular:
+            VStack(alignment: .leading, spacing: 2) {
+                Text("IQ Tool").font(.caption2).foregroundStyle(.secondary)
+                Text("\(today.sticks) sticks · \(today.puffs) puffs")
+                    .font(.headline)
+                Text("\(entry.snapshot.devices.filter(\.isReachable).count)/\(entry.snapshot.devices.count) devices reachable")
+                    .font(.caption2)
             }
-
-            Text("\(entry.count)")
-                .font(.system(size: 52, weight: .bold, design: .rounded))
-                .minimumScaleFactor(0.7)
-                .lineLimit(1)
-
-            Text(entry.count == 1 ? String(localized: "stick") : String(localized: "sticks"))
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.primary)
-
-            Spacer(minLength: 0)
-
-            Text(updatedText)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .containerBackground(.background, for: .widget)
-    }
-
-    private var updatedText: String {
-        guard let updatedAt = entry.updatedAt else {
-            return String(localized: "Open app to update")
-        }
-        return String(format: String(localized: "Updated %@"), updatedAt.formatted(date: .omitted, time: .shortened))
-    }
-
-    private var batteryText: String {
-        entry.batteryLevel.map { "\($0)%" } ?? "--"
-    }
-}
-
-struct DeviceControlWidgetView: View {
-    var entry: TodayUsageEntry
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
-                Image(systemName: "battery.75percent")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.green)
-                Text("Battery")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
-
-            Text(batteryText)
-                .font(.system(size: 36, weight: .bold, design: .rounded))
-                .minimumScaleFactor(0.75)
-                .lineLimit(1)
-
-            Spacer(minLength: 0)
-
-            HStack(spacing: 8) {
-                Link(destination: URL(string: "iqostool://widget/lock")!) {
-                    Label("Lock", systemImage: "lock.fill")
-                        .labelStyle(.iconOnly)
-                        .frame(maxWidth: .infinity, minHeight: 32)
+        case .systemSmall:
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Today").font(.caption2).foregroundStyle(.secondary)
+                Text("\(today.sticks)").font(.system(size: 34, weight: .semibold, design: .rounded))
+                Text("sticks · \(today.puffs) puffs").font(.caption2).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                if entry.snapshot.streakDays > 0 {
+                    Label("\(entry.snapshot.streakDays) day streak", systemImage: "flame.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.red)
-                .accessibilityLabel(Text("Lock"))
-
-                Link(destination: URL(string: "iqostool://widget/unlock")!) {
-                    Label("Unlock", systemImage: "lock.open.fill")
-                        .labelStyle(.iconOnly)
-                        .frame(maxWidth: .infinity, minHeight: 32)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.green)
-                .accessibilityLabel(Text("Unlock"))
             }
-
-            Text(updatedText)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        default:
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Today").font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Text(entry.snapshot.generatedAt.formatted(date: .omitted, time: .shortened))
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text("\(today.sticks)").font(.system(size: 30, weight: .semibold, design: .rounded))
+                    Text("sticks").font(.caption).foregroundStyle(.secondary)
+                    Text("\(today.puffs)").font(.system(size: 22, weight: .medium, design: .rounded))
+                    Text("puffs").font(.caption).foregroundStyle(.secondary)
+                }
+                if let perStick = today.puffsPerStick {
+                    Text(String(format: "%.1f puffs per stick", perStick))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Divider()
+                HStack(spacing: 12) {
+                    summary("Week", entry.snapshot.week)
+                    summary("Month", entry.snapshot.month)
+                    if entry.snapshot.isPriced {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Spent").font(.caption2).foregroundStyle(.secondary)
+                            Text(MoneyFormat.compact(entry.snapshot.today.spend))
+                                .font(.caption.weight(.semibold))
+                        }
+                    }
+                }
+                if !entry.snapshot.devices.isEmpty {
+                    Divider()
+                    ForEach(entry.snapshot.devices.prefix(3)) { device in
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(device.isReachable ? Color.green : Color.secondary.opacity(0.4))
+                                .frame(width: 6, height: 6)
+                            Text(device.name).font(.caption2).lineLimit(1)
+                            Spacer()
+                            Text(device.battery.map { "\($0)%" } ?? "–")
+                                .font(.caption2.monospacedDigit())
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .containerBackground(.background, for: .widget)
     }
 
-    private var batteryText: String {
-        entry.batteryLevel.map { "\($0)%" } ?? "--"
-    }
-
-    private var updatedText: String {
-        guard let updatedAt = entry.updatedAt else {
-            return String(localized: "Open app to update")
+    private func summary(_ title: LocalizedStringKey, _ totals: UsageTotals) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption2).foregroundStyle(.secondary)
+            Text("\(totals.sticks)").font(.caption.weight(.semibold).monospacedDigit())
         }
-        return String(format: String(localized: "Updated %@"), updatedAt.formatted(date: .omitted, time: .shortened))
     }
 }
 
-struct IQOSTodayUsageWidget: Widget {
-    let kind = WidgetUsageStore.widgetKind
-
+struct IQOSStatsWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: kind, provider: TodayUsageProvider()) { entry in
-            TodayUsageWidgetView(entry: entry)
+        StaticConfiguration(kind: WidgetBridge.usageWidgetKind, provider: IQOSStatsProvider()) { entry in
+            IQOSStatsWidgetView(entry: entry)
+                .containerBackground(.fill.tertiary, for: .widget)
         }
-        .configurationDisplayName(Text("IQ Tool Today"))
-        .description(Text("Shows today's IQOS usage from the latest app sync."))
-        .supportedFamilies([.systemSmall, .systemMedium])
-    }
-}
-
-struct IQOSDeviceControlWidget: Widget {
-    let kind = WidgetUsageStore.controlWidgetKind
-
-    var body: some WidgetConfiguration {
-        StaticConfiguration(kind: kind, provider: TodayUsageProvider()) { entry in
-            DeviceControlWidgetView(entry: entry)
-        }
-        .configurationDisplayName(Text("IQ Tool Controls"))
-        .description(Text("Shows battery level and quick lock controls."))
-        .supportedFamilies([.systemSmall, .systemMedium])
+        .configurationDisplayName("IQOS usage")
+        .description("Today's sticks and puffs, the streak, and each device's battery.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryInline, .accessoryRectangular])
     }
 }
 
 @main
-struct IQOSTodayUsageWidgetBundle: WidgetBundle {
+struct IQOSWidgetBundle: WidgetBundle {
     var body: some Widget {
-        IQOSTodayUsageWidget()
-        IQOSDeviceControlWidget()
+        IQOSStatsWidget()
     }
 }

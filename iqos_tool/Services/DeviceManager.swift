@@ -59,6 +59,10 @@ final class DeviceManager: ObservableObject {
         let message: String
     }
 
+    /// One instance for the app: the background handler registered at launch and
+    /// the SwiftUI environment must be the same object.
+    static let shared = DeviceManager()
+
     // MARK: - Dependencies
 
     private let client = CoreBluetoothIQOSClient()
@@ -398,6 +402,9 @@ final class DeviceManager: ObservableObject {
         )
         updateStatus(known.id) { $0.healthLockRemaining = deadline.timeIntervalSinceNow }
         log(.info, "Health lock until \(deadline.formatted(date: .omitted, time: .shortened))", deviceID: known.id)
+        #if os(iOS)
+        HealthLockNotifier.schedule(deviceID: known.id, deviceName: known.name, deadline: deadline)
+        #endif
         // Applied on this same connection, before the next read pass.
         enqueueWork(for: known.id) { [weak self] in
             await self?.enforceHealthLockNow(known.id)
@@ -410,6 +417,9 @@ final class DeviceManager: ObservableObject {
             if state.isExpired {
                 try await device.unlock()
                 healthLockStore.remove(deviceID: known.id)
+                #if os(iOS)
+                HealthLockNotifier.cancel(deviceID: known.id)
+                #endif
                 updateStatus(known.id) { $0.healthLockRemaining = nil; $0.isLocked = false }
                 log(.success, "Health lock expired; unlocked", deviceID: known.id)
             } else if !state.isApplied {

@@ -84,12 +84,6 @@ struct LifetimeCounters: Codable, Equatable, Sendable {
         self.heatingSeconds = heatingSeconds
     }
 
-    init(_ counters: IQOSCounterBlock) {
-        self.sticks = Int(counters.sticks)
-        self.puffs = Int(counters.puffs)
-        self.heatingSeconds = Int(counters.usageSeconds)
-    }
-
     /// Difference to `older`, clamped at zero per counter.
     ///
     /// A counter that went *down* means the device was reset (factory reset, a

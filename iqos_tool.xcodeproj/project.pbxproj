@@ -61,6 +61,11 @@
 			path = iqos_tool_widget;
 			sourceTree = "<group>";
 		};
+		AA0000032FB2000000000101 /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared;
+			sourceTree = "<group>";
+		};
 		DDA9E6932FB1A1600062C308 /* iqos_tool */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = iqos_tool;
@@ -113,6 +118,7 @@
 		DDA9E6882FB1A15F0062C308 = {
 			isa = PBXGroup;
 			children = (
+				AA0000032FB2000000000101 /* Shared */,
 				DDA9E6932FB1A1600062C308 /* iqos_tool */,
 				AA0000032FB2000000000003 /* iqos_tool_widget */,
 				DDA9E6A12FB1A1650062C308 /* iqos_toolTests */,
@@ -148,6 +154,7 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
+				AA0000032FB2000000000101 /* Shared */,
 				DDA9E6932FB1A1600062C308 /* iqos_tool */,
 			);
 			name = iqos_tool;
@@ -216,6 +223,7 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
+				AA0000032FB2000000000101 /* Shared */,
 				AA0000032FB2000000000003 /* iqos_tool_widget */,
 			);
 			name = iqos_tool_widget;
