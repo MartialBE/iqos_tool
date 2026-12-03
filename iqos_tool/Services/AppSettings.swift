@@ -22,11 +22,41 @@ struct AppSettings: Codable, Equatable, Sendable {
     /// `nil` means "all devices merged".
     var statisticsDeviceID: String?
 
+    /// Collect the in-app log and let diagnostics be exported. Off unless asked for:
+    /// the buffer is only worth its memory while someone is reading it.
+    var debugLoggingEnabled: Bool = false
+
     var perStickPrice: Double {
         packPrice / Double(PackPricingConstants.sticksPerPack)
     }
 
     var isPriced: Bool { packPrice > 0 }
+
+    /// Decoded field by field, so a setting added in a later version does not throw
+    /// away everything the user already chose.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = AppSettings()
+        packPrice = try container.decodeIfPresent(Double.self, forKey: .packPrice)
+            ?? defaults.packPrice
+        hasOfferedBackfill = try container.decodeIfPresent(Bool.self, forKey: .hasOfferedBackfill)
+            ?? defaults.hasOfferedBackfill
+        healthLockEnabled = try container.decodeIfPresent(Bool.self, forKey: .healthLockEnabled)
+            ?? defaults.healthLockEnabled
+        healthLockMinutes = try container.decodeIfPresent(Int.self, forKey: .healthLockMinutes)
+            ?? defaults.healthLockMinutes
+        healthLockMaximumMinutes = try container.decodeIfPresent(Int.self, forKey: .healthLockMaximumMinutes)
+            ?? defaults.healthLockMaximumMinutes
+        backgroundRefreshEnabled = try container.decodeIfPresent(Bool.self, forKey: .backgroundRefreshEnabled)
+            ?? defaults.backgroundRefreshEnabled
+        autoRefreshInterval = try container.decodeIfPresent(Int.self, forKey: .autoRefreshInterval)
+            ?? defaults.autoRefreshInterval
+        statisticsDeviceID = try container.decodeIfPresent(String.self, forKey: .statisticsDeviceID)
+        debugLoggingEnabled = try container.decodeIfPresent(Bool.self, forKey: .debugLoggingEnabled)
+            ?? defaults.debugLoggingEnabled
+    }
+
+    init() {}
 }
 
 enum PackPricingConstants {

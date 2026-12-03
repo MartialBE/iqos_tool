@@ -5,9 +5,12 @@
 "%d days" = "%d 天";
 "%d sticks" = "%d 支";
 "%d sticks recorded" = "记录 %d 支";
+"%lld puffs · %@ h heating" = "%lld 口 · %@ 小时加热";
+"%lld sticks" = "%lld 支";
 /* Simplified Chinese (zh-Hans) */
 "A pack is 20 sticks, so one stick is" = "一包 20 支，因此每支为";
 "A pack is \(PackPricingConstants.sticksPerPack) sticks, so one stick is \(MoneyFormat.compact(manager.settings.perStickPrice))." = "A pack is \(PackPricingConstants.sticksPerPack) sticks, so one stick is \(MoneyFormat.compact(manager.settings.perStickPrice)).";
+"About %@ puffs per stick over that lifetime." = "以终身平均计算，每支约 %@ 口。";
 "Access Unavailable" = "无法使用";
 "Active Days" = "活跃天数";
 "After connecting, periodically scan briefly to update signal strength. This is optional and may increase battery usage." = "连接后定期短暂扫描以更新信号强度。此为可选项，可能会增加耗电。";
@@ -46,6 +49,7 @@
 "Brightness" = "亮度";
 "Brightness updated" = "亮度已更新";
 "Busiest hour" = "最常抽的时段";
+"Cancel" = "取消";
 "Charge Start" = "充电开始";
 "Choose how IQ Tool follows the system" = "选择 IQ Tool 跟随系统的方式";
 "Choose the LED brightness level" = "选择指示灯亮度";
@@ -61,6 +65,8 @@
 "Continue" = "继续";
 "Controls" = "控制";
 "Count" = "数量";
+"Counted by the device from new, so it includes time before the app" = "由设备从出厂起计数，因此包含使用本应用之前的时间";
+"Counted by the device itself, from new" = "由设备自身计数，从出厂开始";
 "Current day consumption" = "今日消耗";
 "Custom" = "自定义";
 "Daily Average" = "日均";
@@ -75,6 +81,7 @@
 "Debug Log" = "Debug 日志";
 "Debug Mode" = "Debug 模式";
 "Debug Tools" = "Debug 工具";
+"Debug logging" = "调试日志";
 "Deferred" = "Deferred";
 "Device" = "设备";
 "Device Lock" = "设备锁定";
@@ -96,6 +103,7 @@
 "Every %d seconds" = "每 %d 秒";
 "Everything recorded is merged unless you filter" = "未筛选时所有记录合并显示";
 "Export Debug ZIP" = "导出 Debug ZIP";
+"Export diagnostics" = "导出诊断";
 "Extra puffs from FlexPuff sticks" = "使用 FlexPuff 烟弹可多抽几口";
 "Failed" = "失败";
 "Find" = "查找";
@@ -124,6 +132,8 @@
 "Indicator Light" = "指示灯";
 "Indoor" = "室内";
 "Last read" = "上次读取";
+"Lifetime on the device" = "设备终身累计";
+"Lifetime totals" = "终身累计";
 "Light" = "浅色";
 "Lock" = "锁定";
 "Lock for" = "锁定";
@@ -137,6 +147,8 @@
 "Month" = "月份";
 "Month Spend" = "本月花费";
 "Month Total" = "本月合计";
+"Name" = "名称";
+"Name this device" = "为此设备命名";
 "Nearby Devices" = "附近设备";
 "Next Month" = "下个月";
 "No" = "否";
@@ -144,6 +156,7 @@
 "No debug logs" = "暂无 Debug 日志";
 "No device paired yet" = "尚未配对设备";
 "No device paired yet." = "尚未配对设备。";
+"No lifetime counters yet. They arrive with the first successful read." = "尚无终身计数器，第一次成功读取后就会出现。";
 "No pack price set yet, so money is not counted." = "尚未设置包价，因此不计金额。";
 "No records yet" = "还没有记录";
 "No usage recorded for this day" = "这一天没有使用记录";
@@ -151,7 +164,9 @@
 "No, start from now" = "否，从现在开始";
 "Not Connected" = "未连接";
 "Not now" = "暂不";
+"Not read yet" = "尚未读取";
 "Not read yet — the value shown is the last one you set." = "尚未读取，当前显示的是你上次设置的值。";
+"Not read yet. The device reports its lifetime counters with the rest of the diagnostics." = "尚未读取。设备的终身计数器会随其他诊断一起回报。";
 "Nothing came back" = "Nothing came back";
 "Nothing found yet" = "尚未发现设备";
 "Nothing recorded in this range yet. The app can only record usage while it can reach the device." = "此区间尚无记录。应用只能在连上设备时记录使用量。";
@@ -203,11 +218,13 @@
 "Refresh Diagnostics" = "刷新诊断";
 "Refresh in background" = "后台刷新";
 "Release" = "提前解锁";
+"Rename" = "重新命名";
 "Rendering…" = "生成中…";
 "Renders off-screen, so it works without a screenshot." = "在后台渲染，无需手动截图。";
 "Report" = "报表";
 "Report an Issue" = "反馈问题";
 "Retry now" = "立即重试";
+"Save" = "保存";
 "Save Price" = "保存价格";
 "Save price" = "保存价格";
 "Scan" = "搜索";
@@ -253,11 +270,13 @@
 "The lock is applied the moment a new stick is counted. The app can only unlock the device while it can reach it, so the maximum stays at 120 minutes and the app reminds you when a lock is still on." = "检测到新增支数时立即锁定。应用只有在能连上设备时才能解锁，因此上限为 120 分钟，并在锁仍生效时提醒你。";
 "The lock is applied the moment a new stick is counted. The app can only unlock the device while it can reach it, so the maximum stays at \(manager.settings.healthLockMaximumMinutes) minutes and the app reminds you when a lock is still on." = "The lock is applied the moment a new stick is counted. The app can only unlock the device while it can reach it, so the maximum stays at \(manager.settings.healthLockMaximumMinutes) minutes and the app reminds you when a lock is still on.";
 "This app contains information about a nicotine product and is not intended for you." = "本应用包含尼古丁产品信息，不适合你使用。";
+"This app has watched %lld sticks and %lld puffs grow since it was paired." = "本应用自配对以来观察到增长 %lld 支、%lld 口。";
 "This app is for educational and research purposes only. All actual rights belong to Philip Morris International." = "本 App 仅用于教育与研究目的，一切实际权利归 Philip Morris International 所有。";
 "This app is not available to you based on the answers provided." = "根据你提供的答案，本应用不向你提供。";
 "This app is only available to users who are 20 years of age or older." = "本 App 仅向已满 20 周岁的用户提供。";
 "This app is only available within the territory of the Republic of China." = "本应用仅限在中华民国境内使用。";
 "This app is unavailable within the territory of the Republic of China." = "本 App 不适用于中华民国境内。";
+"This app watched %lld sticks and %lld puffs grow." = "本应用观察到增长 %lld 支、%lld 口。";
 "This device is no longer in the list." = "此设备已不在列表中。";
 "This model is not supported" = "不支持此型号";
 "This month" = "本月";
@@ -278,12 +297,12 @@
 "Track what your sticks cost" = "记录每一支的花费";
 "Tracked days" = "有记录的天数";
 "Try now" = "立即尝试";
+"Two devices of the same model look alike; the name is yours to choose." = "同型号的两台设备看起来一样，名称由你决定。";
 "Unknown device" = "未知设备";
 "Unlock" = "解锁";
 "Unlocking device" = "正在解锁设备";
 "Unlocks at" = "解锁时间";
 "Unlocks at \(deadline.formatted(date: .omitted, time: .shortened)) · \(HealthLockPolicy.countdown(until: deadline))" = "Unlocks at \(deadline.formatted(date: .omitted, time: .shortened)) · \(HealthLockPolicy.countdown(until: deadline))";
-"Unreachable" = "Unreachable";
 "Updating Auto Start" = "正在更新自动启动";
 "Updating FlexPuff" = "正在更新 FlexPuff";
 "Updating Smart Gesture" = "正在更新体感控制";
@@ -327,6 +346,7 @@
 "health lock" = "健康锁定";
 "heating per stick" = "每支加热时长";
 "hours" = "小时";
+"hours heating" = "小时加热";
 "iOS wakes the app when a paired device becomes reachable, which is why the app notices a puff even after being closed. It also grants an opportunistic refresh task — minutes or hours, at the system's discretion. Neither is a timer, so the device is only read when you use it or the system decides to." = "当已配对设备变得可连接时，iOS 会唤醒应用，因此即使应用已被关闭也能发现新的使用。系统还会视情况授予一次后台刷新任务，可能是几分钟也可能是几小时。两者都不是定时器，所以只有在使用设备或系统决定时才会读取。";
 "missing" = "缺失";
 "never" = "从未";

@@ -6,6 +6,14 @@ struct SettingsView: View {
     @State private var packPriceText = ""
     @State private var isShowingBackfill = false
     @State private var isShowingClearConfirmation = false
+    @State private var isShowingRename = false
+    @State private var renameTargetID: String?
+    @State private var renameText = ""
+    @State private var diagnosticsURL: URL?
+    @State private var isSharingDiagnostics = false
+    /// The price field used to keep the keyboard up over the rest of the screen with
+    /// no way to put it away.
+    @FocusState private var isPriceFocused: Bool
 
     var body: some View {
         NavigationStack {
@@ -18,12 +26,37 @@ struct SettingsView: View {
                     diagnosticsCard
                 }
                 .padding(16)
+                .contentShape(.rect)
+                .onTapGesture { isPriceFocused = false }
             }
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Settings")
+            .toolbar {
+                if isPriceFocused {
+                    ToolbarItemGroup(placement: .keyboard) {
+                        Spacer()
+                        Button("Done") { isPriceFocused = false }
+                    }
+                }
+            }
             .onAppear {
                 packPriceText = manager.settings.packPrice > 0
                     ? String(format: "%.0f", manager.settings.packPrice)
                     : ""
+            }
+            .alert("Name this device", isPresented: $isShowingRename) {
+                TextField("Name", text: $renameText)
+                Button("Cancel", role: .cancel) {}
+                Button("Save") {
+                    if let target = renameTargetID { manager.rename(target, to: renameText) }
+                }
+            } message: {
+                Text("Two devices of the same model look alike; the name is yours to choose.")
+            }
+            .sheet(isPresented: $isSharingDiagnostics) {
+                if let diagnosticsURL {
+                    ShareSheet(items: [diagnosticsURL])
+                }
             }
             .alert("Price the history too?", isPresented: $isShowingBackfill) {
                 Button("Not now", role: .cancel) { manager.declineBackfill() }
@@ -49,6 +82,9 @@ struct SettingsView: View {
                         .multilineTextAlignment(.trailing)
                         .frame(width: 120)
                         .textFieldStyle(.roundedBorder)
+                        .focused($isPriceFocused)
+                        .submitLabel(.done)
+                        .onSubmit { isPriceFocused = false }
                 }
                 Text("A pack is \(PackPricingConstants.sticksPerPack) sticks, so one stick is \(MoneyFormat.compact(manager.settings.perStickPrice)).")
                     .font(.caption)
@@ -70,12 +106,26 @@ struct SettingsView: View {
     }
 
     private func savePrice() {
+        isPriceFocused = false
         let normalized = packPriceText.replacingOccurrences(of: ",", with: ".")
         let value = Double(normalized) ?? 0
         manager.settings.packPrice = max(value, 0)
         manager.applyPriceChange()
         if manager.settings.isPriced, manager.hasUnpricedHistory, !manager.settings.hasOfferedBackfill {
             isShowingBackfill = true
+        }
+    }
+
+    /// Write the report next to the app's temporary files and hand it to the sheet.
+    private func exportDiagnostics() {
+        let name = "iqos-diagnostics-\(Date().formatted(.iso8601.year().month().day())).txt"
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        do {
+            try manager.exportDiagnostics().write(to: url, atomically: true, encoding: .utf8)
+            diagnosticsURL = url
+            isSharingDiagnostics = true
+        } catch {
+            manager.log(.failure, "Could not write diagnostics: \(error)", deviceID: nil)
         }
     }
 
@@ -157,7 +207,7 @@ struct SettingsView: View {
                 ForEach(manager.knownDevices) { device in
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(device.name).font(.subheadline)
+                            Text(device.displayName).font(.subheadline)
                             Text(device.displaySerial ?? device.model.rawValue)
                                 .font(.caption2.monospaced())
                                 .foregroundStyle(.secondary)
@@ -168,6 +218,14 @@ struct SettingsView: View {
                             set: { manager.setAutoRefresh($0, for: device.id) }
                         ))
                         .labelsHidden()
+                        Button {
+                            renameTargetID = device.id
+                            renameText = device.customName ?? ""
+                            isShowingRename = true
+                        } label: {
+                            Image(systemName: "pencil")
+                        }
+                        .buttonStyle(.glass)
                         Button(role: .destructive) {
                             manager.remove(id: device.id)
                         } label: {
@@ -190,6 +248,20 @@ struct SettingsView: View {
                 InfoRow(title: "Widget snapshot", value: WidgetBridge.fileURL == nil ? "not writable" : "writable")
                 InfoRow(title: "Queued actions", value: "\(manager.pendingActions.count)")
                 InfoRow(title: "Recorded devices", value: "\(manager.ledger.devices.count)")
+                Toggle(
+                    "Debug logging",
+                    isOn: Binding(
+                        get: { manager.settings.debugLoggingEnabled },
+                        set: { manager.settings.debugLoggingEnabled = $0 }
+                    )
+                )
+                .font(.footnote)
+                Button {
+                    exportDiagnostics()
+                } label: {
+                    Text("Export diagnostics").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glass)
                 InfoRow(
                     title: "Background modes",
                     value: "bluetooth-central"

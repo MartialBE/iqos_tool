@@ -19,7 +19,8 @@ This app is inspired by and derived from the device-control research in [`haunte
 
 ## Features
 
-- Scan nearby devices and connect to known devices, several at once.
+- Scan nearby devices and connect to known devices, several at once, each with a name you choose.
+- See each device's own lifetime totals — sticks, puffs and heating hours since it was made — in the device detail and in the statistics.
 - View device name, model, connection status, battery level, signal strength, serial number, firmware, product number and temperature.
 - Read firmware version, product number, total usage count, days used, voltage, and diagnostics.
 - Track usage as a per-device ledger: sticks, puffs, heating time and cost per hour, day, week and year.
@@ -40,7 +41,7 @@ This app is inspired by and derived from the device-control research in [`haunte
   - Lock / unlock
   - Find device
 - Switch between light, dark, or system appearance.
-- Use Debug mode to view logs, copy logs, and export a Debug ZIP.
+- Turn debug logging on or off, and export the diagnostics as one text file.
 - Built-in English and Traditional Chinese interface.
 
 ## Installation
@@ -93,6 +94,7 @@ iOS decides whether a background refresh or a suspended Bluetooth connection eve
 
 | Version | Minimum iOS | Build SDK | Status |
 | ------- | ----------- | --------- | ------ |
+| v2.0.1  | iOS 26.4    | iOS 26.4  | Supported |
 | v2.0.0  | iOS 26.4    | iOS 26.4  | Supported |
 | v1.0.4  | iOS 26.4    | iOS 26.4  | Supported |
 

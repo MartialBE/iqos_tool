@@ -93,6 +93,13 @@ final class DeviceManager: ObservableObject {
         self.pendingActions = pendingStore.all()
         self.ledger = UsageStore.load()
         migrateLegacyHistoryIfNeeded()
+        // Any disconnect — ours or not — kills the cached transport, so the client
+        // has to tell us rather than let every later read time out.
+        client.onDisconnect = { [weak self] identifier, reason in
+            Task { @MainActor [weak self] in
+                self?.handleDisconnect(identifier, reason: reason)
+            }
+        }
         refreshStatusCache()
     }
 
@@ -139,7 +146,7 @@ final class DeviceManager: ObservableObject {
             known.lastSeen = Date()
             knownDevices = deviceStore.upsert(known)
             liveDevices[known.id] = device
-            log(.success, "Paired \(known.name)", deviceID: known.id)
+            log(.success, "Paired \(known.displayName)", deviceID: known.id)
             await refresh(known.id)
         } catch {
             log(.failure, "Pairing failed: \(error)", deviceID: discovered.id.uuidString)
@@ -271,7 +278,7 @@ final class DeviceManager: ObservableObject {
         let outcome = ledger.record(
             counters: counters,
             id: known.id,
-            name: known.name,
+            name: known.displayName,
             model: known.model,
             serialNumber: (statuses[known.id]?.internalSerial) ?? known.internalSerial,
             pricePerStick: settings.isPriced ? settings.perStickPrice : nil
@@ -403,7 +410,7 @@ final class DeviceManager: ObservableObject {
         updateStatus(known.id) { $0.healthLockRemaining = deadline.timeIntervalSinceNow }
         log(.info, "Health lock until \(deadline.formatted(date: .omitted, time: .shortened))", deviceID: known.id)
         #if os(iOS)
-        HealthLockNotifier.schedule(deviceID: known.id, deviceName: known.name, deadline: deadline)
+        HealthLockNotifier.schedule(deviceID: known.id, deviceName: known.displayName, deadline: deadline)
         #endif
         // Applied on this same connection, before the next read pass.
         enqueueWork(for: known.id) { [weak self] in
@@ -542,11 +549,24 @@ final class DeviceManager: ObservableObject {
 
     // MARK: - Internals
 
+    /// The one place a transport is created, and therefore the one place that can
+    /// notice a cached one is dead.
+    ///
+    /// A device that sleeps or drops the link leaves the transport intact but
+    /// useless: writes to a disconnected peripheral do nothing, so every command
+    /// times out and the device looks broken even after the phone reconnected it.
+    /// Checking the connection first is what makes the second attempt work.
     private func connection(for known: KnownDevice) async throws -> IQOSDevice {
-        if let live = liveDevices[known.id] { return live }
-        guard let uuid = known.uuid else {
-            throw IQOSError.deviceNotFound
+        guard let uuid = known.uuid else { throw IQOSError.deviceNotFound }
+
+        if let live = liveDevices[known.id] {
+            if client.isConnected(uuid) {
+                return live
+            }
+            liveDevices[known.id] = nil
+            log(.info, "Dropped a stale connection", deviceID: known.id)
         }
+
         let device = try await client.connectToKnownDevice(
             identifier: uuid,
             localName: known.name,
@@ -554,6 +574,37 @@ final class DeviceManager: ObservableObject {
         )
         liveDevices[known.id] = device
         return device
+    }
+
+    private func handleDisconnect(_ identifier: UUID, reason: String?) {
+        let id = identifier.uuidString
+        guard knownDevices.contains(where: { $0.id == id }) else { return }
+        liveDevices[id] = nil
+        updateStatus(id) {
+            $0.isReachable = false
+            $0.isBusy = false
+            $0.lastError = reason.map { "disconnected: \($0)" } ?? "disconnected"
+        }
+        // Re-arm so iOS wakes the app when the device is next awake, which is the
+        // only moment it can be read at all.
+        if settings.backgroundRefreshEnabled,
+           knownDevices.first(where: { $0.id == id })?.isAutoRefreshEnabled == true {
+            client.armPendingConnection(identifier: identifier, localName: nil)
+        }
+        log(.info, "Connection lost", deviceID: id)
+    }
+
+    /// Set or clear the user's name for a device. The advertised name stays as it is:
+    /// the scan fallback matches on it.
+    func rename(_ id: String, to name: String?) {
+        guard let index = knownDevices.firstIndex(where: { $0.id == id }) else { return }
+        let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        knownDevices[index].customName = (trimmed?.isEmpty ?? true) ? nil : trimmed
+        deviceStore.save(knownDevices)
+        ledger.rename(id: id, to: knownDevices[index].displayName)
+        UsageStore.save(ledger)
+        writeWidgetSnapshot()
+        log(.success, "Renamed to \(knownDevices[index].displayName)", deviceID: id)
     }
 
     /// Per-device serial queue.
@@ -627,7 +678,7 @@ final class DeviceManager: ObservableObject {
             devices: knownDevices.map { device in
                 WidgetSnapshot.DeviceLine(
                     id: device.id,
-                    name: device.name,
+                    name: device.displayName,
                     battery: statuses[device.id]?.battery,
                     isReachable: statuses[device.id]?.isReachable ?? false
                 )
@@ -637,11 +688,83 @@ final class DeviceManager: ObservableObject {
     }
 
     func log(_ kind: LogEntry.Kind, _ message: String, deviceID: String?) {
-        log.insert(LogEntry(date: Date(), kind: kind, deviceID: deviceID, message: message), at: 0)
-        if log.count > 300 {
-            log.removeLast(log.count - 300)
+        // Always to the console; the in-app buffer only while debug logging is on, so
+        // it is not silently growing for someone who never looks at it.
+        if settings.debugLoggingEnabled {
+            log.insert(LogEntry(date: Date(), kind: kind, deviceID: deviceID, message: message), at: 0)
+            if log.count > 300 {
+                log.removeLast(log.count - 300)
+            }
         }
         print("[IQOS] \(kind.rawValue.uppercased()) \(deviceID.map { "(\($0.prefix(8))) " } ?? "")\(message)")
+    }
+
+    /// Everything that would help someone else reproduce a problem, as plain text.
+    ///
+    /// One readable file rather than a zip: a serial number is easy to spot and strip
+    /// before sending it.
+    func exportDiagnostics() -> String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        func stamp(_ date: Date?) -> String {
+            date?.formatted(date: .numeric, time: .standard) ?? "never"
+        }
+        var lines: [String] = [
+            "IQ Tool diagnostics",
+            "generated: \(stamp(Date()))",
+            "app: \(version) (\(build))",
+            "iOS: \(ProcessInfo.processInfo.operatingSystemVersionString)",
+            "",
+            "settings",
+            "  pack price: \(settings.packPrice) -> \(settings.perStickPrice) per stick",
+            "  backfill answered: \(settings.hasOfferedBackfill)",
+            "  background refresh: \(settings.backgroundRefreshEnabled), interval \(settings.autoRefreshInterval)s",
+            "  health lock: \(settings.healthLockEnabled), \(settings.healthLockMinutes)m, max \(settings.healthLockMaximumMinutes)m",
+            "  debug logging: \(settings.debugLoggingEnabled)",
+            "",
+            "devices (\(knownDevices.count))"
+        ]
+        for device in knownDevices {
+            let status = statuses[device.id] ?? .unknown
+            lines.append("  - \(device.displayName)")
+            lines.append("    id: \(device.id)")
+            lines.append("    advertised name: \(device.name)")
+            lines.append("    model: \(device.model.rawValue)")
+            lines.append("    serial: \(device.displaySerial ?? "not reported")")
+            lines.append("    internal serial: \(device.internalSerial ?? "not reported")")
+            lines.append("    product: \(status.productNumber ?? "not reported")")
+            lines.append("    firmware: \(status.firmware ?? "not reported")")
+            lines.append("    battery: \(status.battery.map(String.init) ?? "?")%, temperature: \(status.temperature.map { String(format: "%.1f", $0) } ?? "?")")
+            lines.append("    reachable: \(status.isReachable), busy: \(status.isBusy)")
+            lines.append("    last read: \(stamp(status.lastRead))")
+            lines.append("    last error: \(status.lastError ?? "none")")
+            lines.append("    auto refresh: \(device.isAutoRefreshEnabled), last seen: \(stamp(device.lastSeen))")
+            lines.append("    health lock left: \(status.healthLockRemaining.map { String(format: "%.0fs", $0) } ?? "none")")
+        }
+        lines.append("")
+        lines.append("ledger")
+        for device in ledger.devices {
+            lines.append("  - \(device.name) (\(device.id))")
+            lines.append("    lifetime: sticks \(device.lastCounters?.sticks ?? 0), puffs \(device.lastCounters?.puffs ?? 0), heating \(device.lastCounters?.heatingSeconds ?? 0)s")
+            lines.append("    recorded: sticks \(device.totals.sticks), puffs \(device.totals.puffs), days \(device.days.count)")
+            lines.append("    counters last read: \(stamp(device.lastReadAt))")
+        }
+        lines.append("")
+        lines.append("pending actions (\(pendingActions.count))")
+        for action in pendingActions {
+            lines.append("  - \(action.deviceID): \(action.action.localizedSummary), \(action.attempts) attempt(s), last error: \(action.lastFailure ?? "none")")
+        }
+        lines.append("")
+        lines.append("log (\(log.count) entries)")
+        if !settings.debugLoggingEnabled {
+            lines.append("  debug logging is off, so only earlier entries are listed")
+        }
+        for entry in log {
+            let prefix = entry.deviceID.map { "(\($0.prefix(8))) " } ?? ""
+            lines.append("  \(entry.date.formatted(date: .omitted, time: .standard)) [\(entry.kind.rawValue)] \(prefix)\(entry.message)")
+        }
+        return lines.joined(separator: "\n") + "\n"
     }
 
     static func describe(_ error: Error) -> String {

@@ -237,3 +237,19 @@ extension Color {
         }
     }
 }
+
+#if canImport(UIKit)
+import UIKit
+
+/// The share sheet, for anything the app produces: a rendered report image or the
+/// diagnostics text.
+struct ShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+#endif

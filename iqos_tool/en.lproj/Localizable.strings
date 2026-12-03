@@ -5,8 +5,11 @@
 "%d days" = "%d days";
 "%d sticks" = "%d sticks";
 "%d sticks recorded" = "%d sticks recorded";
+"%lld puffs · %@ h heating" = "%lld puffs · %@ h heating";
+"%lld sticks" = "%lld sticks";
 "A pack is 20 sticks, so one stick is" = "A pack is 20 sticks, so one stick is";
 "A pack is \(PackPricingConstants.sticksPerPack) sticks, so one stick is \(MoneyFormat.compact(manager.settings.perStickPrice))." = "A pack is \(PackPricingConstants.sticksPerPack) sticks, so one stick is \(MoneyFormat.compact(manager.settings.perStickPrice)).";
+"About %@ puffs per stick over that lifetime." = "About %@ puffs per stick over that lifetime.";
 "Access Unavailable" = "Access Unavailable";
 "Active Days" = "Active Days";
 "After connecting, periodically scan briefly to update signal strength. This is optional and may increase battery usage." = "After connecting, periodically scan briefly to update signal strength. This is optional and may increase battery usage.";
@@ -45,6 +48,7 @@
 "Brightness" = "Brightness";
 "Brightness updated" = "Brightness updated";
 "Busiest hour" = "Busiest hour";
+"Cancel" = "Cancel";
 "Charge Start" = "Charge Start";
 "Choose how IQ Tool follows the system" = "Choose how IQ Tool follows the system";
 "Choose the LED brightness level" = "Choose the LED brightness level";
@@ -60,6 +64,8 @@
 "Continue" = "Continue";
 "Controls" = "Controls";
 "Count" = "Count";
+"Counted by the device from new, so it includes time before the app" = "Counted by the device from new, so it includes time before the app";
+"Counted by the device itself, from new" = "Counted by the device itself, from new";
 "Current day consumption" = "Current day consumption";
 "Custom" = "Custom";
 "Daily Average" = "Daily Average";
@@ -74,6 +80,7 @@
 "Debug Log" = "Debug Log";
 "Debug Mode" = "Debug Mode";
 "Debug Tools" = "Debug Tools";
+"Debug logging" = "Debug logging";
 "Deferred" = "Deferred";
 "Device" = "Device";
 "Device Lock" = "Device Lock";
@@ -95,6 +102,7 @@
 "Every %d seconds" = "Every %d seconds";
 "Everything recorded is merged unless you filter" = "Everything recorded is merged unless you filter";
 "Export Debug ZIP" = "Export Debug ZIP";
+"Export diagnostics" = "Export diagnostics";
 "Extra puffs from FlexPuff sticks" = "Extra puffs from FlexPuff sticks";
 "Failed" = "Failed";
 "Find" = "Find";
@@ -123,6 +131,8 @@
 "Indicator Light" = "Indicator Light";
 "Indoor" = "Indoor";
 "Last read" = "Last read";
+"Lifetime on the device" = "Lifetime on the device";
+"Lifetime totals" = "Lifetime totals";
 "Light" = "Light";
 "Lock" = "Lock";
 "Lock for" = "Lock for";
@@ -136,6 +146,8 @@
 "Month" = "Month";
 "Month Spend" = "Month Spend";
 "Month Total" = "Month Total";
+"Name" = "Name";
+"Name this device" = "Name this device";
 "Nearby Devices" = "Nearby Devices";
 "Next Month" = "Next Month";
 "No" = "No";
@@ -143,6 +155,7 @@
 "No debug logs" = "No debug logs";
 "No device paired yet" = "No device paired yet";
 "No device paired yet." = "No device paired yet.";
+"No lifetime counters yet. They arrive with the first successful read." = "No lifetime counters yet. They arrive with the first successful read.";
 "No pack price set yet, so money is not counted." = "No pack price set yet, so money is not counted.";
 "No records yet" = "No records yet";
 "No usage recorded for this day" = "No usage recorded for this day";
@@ -150,7 +163,9 @@
 "No, start from now" = "No, start from now";
 "Not Connected" = "Not Connected";
 "Not now" = "Not now";
+"Not read yet" = "Not read yet";
 "Not read yet — the value shown is the last one you set." = "Not read yet — the value shown is the last one you set.";
+"Not read yet. The device reports its lifetime counters with the rest of the diagnostics." = "Not read yet. The device reports its lifetime counters with the rest of the diagnostics.";
 "Nothing came back" = "Nothing came back";
 "Nothing found yet" = "Nothing found yet";
 "Nothing recorded in this range yet. The app can only record usage while it can reach the device." = "Nothing recorded in this range yet. The app can only record usage while it can reach the device.";
@@ -202,11 +217,13 @@
 "Refresh Diagnostics" = "Refresh Diagnostics";
 "Refresh in background" = "Refresh in background";
 "Release" = "Release";
+"Rename" = "Rename";
 "Rendering…" = "Rendering…";
 "Renders off-screen, so it works without a screenshot." = "Renders off-screen, so it works without a screenshot.";
 "Report" = "Report";
 "Report an Issue" = "Report an Issue";
 "Retry now" = "Retry now";
+"Save" = "Save";
 "Save Price" = "Save Price";
 "Save price" = "Save price";
 "Scan" = "Scan";
@@ -252,11 +269,13 @@
 "The lock is applied the moment a new stick is counted. The app can only unlock the device while it can reach it, so the maximum stays at 120 minutes and the app reminds you when a lock is still on." = "The lock is applied the moment a new stick is counted. The app can only unlock the device while it can reach it, so the maximum stays at 120 minutes and the app reminds you when a lock is still on.";
 "The lock is applied the moment a new stick is counted. The app can only unlock the device while it can reach it, so the maximum stays at \(manager.settings.healthLockMaximumMinutes) minutes and the app reminds you when a lock is still on." = "The lock is applied the moment a new stick is counted. The app can only unlock the device while it can reach it, so the maximum stays at \(manager.settings.healthLockMaximumMinutes) minutes and the app reminds you when a lock is still on.";
 "This app contains information about a nicotine product and is not intended for you." = "This app contains information about a nicotine product and is not intended for you.";
+"This app has watched %lld sticks and %lld puffs grow since it was paired." = "This app has watched %lld sticks and %lld puffs grow since it was paired.";
 "This app is for educational and research purposes only. All actual rights belong to Philip Morris International." = "This app is for educational and research purposes only. All actual rights belong to Philip Morris International.";
 "This app is not available to you based on the answers provided." = "This app is not available to you based on the answers provided.";
 "This app is only available to users who are 20 years of age or older." = "This app is only available to users who are 20 years of age or older.";
 "This app is only available within the territory of the Republic of China." = "This app is only available within the territory of the Republic of China.";
 "This app is unavailable within the territory of the Republic of China." = "This app is unavailable within the territory of the Republic of China.";
+"This app watched %lld sticks and %lld puffs grow." = "This app watched %lld sticks and %lld puffs grow.";
 "This device is no longer in the list." = "This device is no longer in the list.";
 "This model is not supported" = "This model is not supported";
 "This month" = "This month";
@@ -277,12 +296,12 @@
 "Track what your sticks cost" = "Track what your sticks cost";
 "Tracked days" = "Tracked days";
 "Try now" = "Try now";
+"Two devices of the same model look alike; the name is yours to choose." = "Two devices of the same model look alike; the name is yours to choose.";
 "Unknown device" = "Unknown device";
 "Unlock" = "Unlock";
 "Unlocking device" = "Unlocking device";
 "Unlocks at" = "Unlocks at";
 "Unlocks at \(deadline.formatted(date: .omitted, time: .shortened)) · \(HealthLockPolicy.countdown(until: deadline))" = "Unlocks at \(deadline.formatted(date: .omitted, time: .shortened)) · \(HealthLockPolicy.countdown(until: deadline))";
-"Unreachable" = "Unreachable";
 "Updating Auto Start" = "Updating Auto Start";
 "Updating FlexPuff" = "Updating FlexPuff";
 "Updating Smart Gesture" = "Updating Smart Gesture";
@@ -326,6 +345,7 @@
 "health lock" = "health lock";
 "heating per stick" = "heating per stick";
 "hours" = "hours";
+"hours heating" = "hours heating";
 "iOS wakes the app when a paired device becomes reachable, which is why the app notices a puff even after being closed. It also grants an opportunistic refresh task — minutes or hours, at the system's discretion. Neither is a timer, so the device is only read when you use it or the system decides to." = "iOS wakes the app when a paired device becomes reachable, which is why the app notices a puff even after being closed. It also grants an opportunistic refresh task — minutes or hours, at the system's discretion. Neither is a timer, so the device is only read when you use it or the system decides to.";
 "missing" = "missing";
 "never" = "never";

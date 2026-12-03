@@ -8,6 +8,8 @@ struct DeviceDetailView: View {
 
     @State private var brightnessDraft: Double = 100
     @State private var isEditingBrightness = false
+    @State private var isShowingRename = false
+    @State private var renameText = ""
 
     private var device: KnownDevice? {
         manager.knownDevices.first { $0.id == deviceID }
@@ -28,6 +30,7 @@ struct DeviceDetailView: View {
                     header(device)
                     controls(device)
                     healthLockCard(device)
+                    lifetimeCard(device)
                     infoCard(device)
                     pendingCard
                     logCard
@@ -39,7 +42,7 @@ struct DeviceDetailView: View {
                     .padding(24)
             }
         }
-        .navigationTitle(device?.name ?? "Device")
+        .navigationTitle(device?.displayName ?? "Device")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -54,6 +57,21 @@ struct DeviceDetailView: View {
                 }
                 .disabled(status.isBusy)
             }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    renameText = device?.customName ?? ""
+                    isShowingRename = true
+                } label: {
+                    Label("Rename", systemImage: "pencil")
+                }
+            }
+        }
+        .alert("Name this device", isPresented: $isShowingRename) {
+            TextField("Name", text: $renameText)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { manager.rename(deviceID, to: renameText) }
+        } message: {
+            Text("Two devices of the same model look alike; the name is yours to choose.")
         }
         .onAppear {
             brightnessDraft = Double(status.brightnessPercent ?? 100)
@@ -243,6 +261,7 @@ struct DeviceDetailView: View {
         GlassCard {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeading("Device information")
+                InfoRow(title: "Name", value: device.displayName)
                 InfoRow(title: "Model", value: device.model.rawValue)
                 InfoRow(title: "Serial number", value: device.displaySerial ?? "not reported", monospaced: true)
                 if let gattSerial = status.serialNumber, gattSerial != device.displaySerial {
@@ -266,6 +285,58 @@ struct DeviceDetailView: View {
                 )
                 .font(.footnote)
             }
+        }
+    }
+
+    /// What the device itself has counted since it was made.
+    ///
+    /// These numbers come from the device's own lifetime registers, so they include
+    /// everything before the app was installed; the app-recorded totals underneath
+    /// are only the part it could watch grow.
+    private func lifetimeCard(_ device: KnownDevice) -> some View {
+        let entry = manager.ledger.device(id: device.id)
+        let counters = entry?.lastCounters
+        return GlassCard(tint: .purple) {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionHeading(
+                    "Lifetime on the device",
+                    subtitle: "Counted by the device itself, from new"
+                )
+                if let counters {
+                    HStack(spacing: 18) {
+                        lifetimeMetric(String(counters.sticks), unit: "sticks")
+                        lifetimeMetric(String(counters.puffs), unit: "puffs")
+                        lifetimeMetric(
+                            String(format: "%.1f", Double(counters.heatingSeconds) / 3600),
+                            unit: "hours heating"
+                        )
+                    }
+                    if counters.sticks > 0, counters.puffs > 0 {
+                        let perStick = Double(counters.puffs) / Double(counters.sticks)
+                        Text("About \(String(format: "%.1f", perStick)) puffs per stick over that lifetime.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    if let recorded = entry?.totals, recorded.sticks > 0 {
+                        Text(
+                            "This app has watched \(recorded.sticks) sticks and \(recorded.puffs) puffs grow since it was paired."
+                        )
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text("Not read yet. The device reports its lifetime counters with the rest of the diagnostics.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func lifetimeMetric(_ value: String, unit: LocalizedStringKey) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value).font(.title3.monospacedDigit())
+            Text(unit).font(.caption2).foregroundStyle(.secondary)
         }
     }
 

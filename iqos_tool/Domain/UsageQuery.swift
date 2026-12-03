@@ -141,6 +141,45 @@ enum UsageQuery {
         .sorted { $0.totals.sticks > $1.totals.sticks }
     }
 
+    /// One device's lifetime counters, as last read from the device itself.
+    ///
+    /// The device keeps totals since manufacture, so these numbers do not depend on
+    /// the app having been installed, and they never reset when the detail rows age
+    /// out. `recorded` is what this app saw grow, which is the part it can attribute
+    /// to a day.
+    struct LifetimeRow: Equatable, Sendable, Identifiable {
+        var device: DeviceLedger
+        var counters: LifetimeCounters?
+        var recorded: UsageTotals
+
+        var id: String { device.id }
+
+        var puffsPerStick: Double? {
+            guard let counters, counters.sticks > 0, counters.puffs > 0 else { return nil }
+            return Double(counters.puffs) / Double(counters.sticks)
+        }
+
+        var heatingHours: Double? {
+            counters.map { Double($0.heatingSeconds) / 3600 }
+        }
+    }
+
+    static func lifetime(
+        in ledger: UsageLedger,
+        deviceID: String?
+    ) -> [LifetimeRow] {
+        ledger.devices
+            .filter { deviceID == nil || $0.id == deviceID }
+            .map { device in
+                LifetimeRow(
+                    device: device,
+                    counters: device.lastCounters,
+                    recorded: device.totals
+                )
+            }
+            .sorted { ($0.counters?.sticks ?? 0) > ($1.counters?.sticks ?? 0) }
+    }
+
     // MARK: - Insights
 
     struct BestDay: Equatable, Sendable {

@@ -145,7 +145,7 @@ private struct DeviceSummaryCard: View {
                     .frame(width: 44, height: 44)
 
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(device.name)
+                        Text(device.displayName)
                             .font(.headline)
                         Text(verbatim: device.model.rawValue)
                             .font(.caption)

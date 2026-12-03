@@ -175,6 +175,13 @@ struct UsageLedger: Codable, Equatable, Sendable {
         var isBaseline: Bool
     }
 
+    /// Carry a user-set device name into the ledger, and into the record a rename
+    /// has to survive the next read (which rewrites `name` from the caller).
+    mutating func rename(id: String, to name: String) {
+        guard let index = devices.firstIndex(where: { $0.id == id }) else { return }
+        devices[index].name = name
+    }
+
     /// Re-price every recorded day at one price, for the one-time
     /// "price the history too?" answer.
     mutating func reprice(perStick pricePerStick: Double) {

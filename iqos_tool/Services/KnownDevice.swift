@@ -6,7 +6,11 @@ import Foundation
 /// this app even across reinstalls of the pairing.
 struct KnownDevice: Codable, Identifiable, Equatable, Sendable {
     var id: String
+    /// The name the device advertises, kept untouched: the scan fallback matches on
+    /// it, so it must not become whatever the user typed.
     var name: String
+    /// What the user called this device, so two ILUMA i ONEs stay apart.
+    var customName: String?
     var model: IQOSDeviceModel
     /// Bluetooth `2A25` serial, when the OS reported it during discovery.
     var serialNumber: String?
@@ -20,6 +24,12 @@ struct KnownDevice: Codable, Identifiable, Equatable, Sendable {
     var uuid: UUID? { UUID(uuidString: id) }
 
     /// What the UI shows as the device's identity.
+    var displayName: String {
+        let trimmed = customName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? name : trimmed
+    }
+
+    /// The serial the device reports, preferring its own register over Bluetooth's.
     var displaySerial: String? {
         internalSerial ?? serialNumber
     }
@@ -27,6 +37,7 @@ struct KnownDevice: Codable, Identifiable, Equatable, Sendable {
     init(
         id: String,
         name: String,
+        customName: String? = nil,
         model: IQOSDeviceModel,
         serialNumber: String? = nil,
         internalSerial: String? = nil,
@@ -35,6 +46,7 @@ struct KnownDevice: Codable, Identifiable, Equatable, Sendable {
         isAutoRefreshEnabled: Bool = true
     ) {
         self.id = id
+
         self.name = name
         self.model = model
         self.serialNumber = serialNumber
@@ -75,10 +87,12 @@ final class KnownDeviceStore {
     func upsert(_ device: KnownDevice) -> [KnownDevice] {
         var devices = all()
         if let index = devices.firstIndex(where: { $0.id == device.id }) {
-            // Keep the pairing date and the user's auto-refresh choice.
+            // Keep the pairing date, the user's auto-refresh choice and the name the
+            // user gave it: a re-pair must not rename a device.
             var merged = device
             merged.addedAt = devices[index].addedAt
             merged.isAutoRefreshEnabled = devices[index].isAutoRefreshEnabled
+            merged.customName = devices[index].customName
             merged.internalSerial = device.internalSerial ?? devices[index].internalSerial
             merged.serialNumber = device.serialNumber ?? devices[index].serialNumber
             devices[index] = merged

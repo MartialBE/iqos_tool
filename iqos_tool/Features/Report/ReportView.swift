@@ -50,7 +50,7 @@ struct ReportView: View {
             .navigationTitle("Report")
             .sheet(isPresented: $isSharing) {
                 if let rendered {
-                    ActivityView(image: rendered)
+                    ShareSheet(items: [rendered])
                 }
             }
         }
@@ -192,7 +192,7 @@ struct ReportCardView: View {
                         .font(.subheadline.weight(.semibold))
                     ForEach(deviceRows, id: \.device.id) { row in
                         HStack {
-                            Text(row.device.name).font(.footnote)
+                            Text(verbatim: row.device.name).font(.footnote)
                             Spacer()
                             Text("\(row.totals.sticks) sticks · \(row.totals.puffs) puffs")
                                 .font(.footnote.monospacedDigit())
@@ -237,13 +237,3 @@ struct ReportCardView: View {
     }
 }
 
-/// Minimal wrapper so the rendered image can go through the share sheet.
-struct ActivityView: UIViewControllerRepresentable {
-    let image: UIImage
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [image], applicationActivities: nil)
-    }
-
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
-}

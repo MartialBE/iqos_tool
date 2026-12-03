@@ -9,9 +9,18 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
     private var scanContinuation: AsyncStream<IQOSDiscoveredDevice>.Continuation?
     private var scanSessionID: UUID?
     private var scanTimeoutTask: Task<Void, Never>?
-    private var connectContinuation: CheckedContinuation<CBPeripheral, Error>?
-    private var connectTimeoutTask: Task<Void, Never>?
-    private var targetPeripheralID: UUID?
+    /// One outstanding connect per peripheral. A single slot made two devices
+    /// mutually exclusive: the second one failed with "another connection is already
+    /// in progress" and never recovered.
+    private struct ConnectAttempt {
+        let continuation: CheckedContinuation<Void, Error>
+        let timeoutTask: Task<Void, Never>
+    }
+
+    private var connects: [UUID: ConnectAttempt] = [:]
+    /// Called for every disconnect, including connections this object did not make,
+    /// so the owner can drop its cached transport instead of timing out on it.
+    public var onDisconnect: (@Sendable (UUID, String?) -> Void)?
     private var peripherals: [UUID: CBPeripheral] = [:]
     /// Throttles the advertisement flood the duplicate-reporting scan produces.
     private var throttle = AdvertisementThrottle()
@@ -175,7 +184,16 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
     }
 
     private func waitUntilPoweredOn() async throws {
+        // Bounded: a central stuck in `.unknown` — permission not granted yet, or a
+        // Bluetooth stack that never resolves — used to hold the caller forever, and
+        // with it that device's whole work chain. Failing lets the pass end and the
+        // next one retry.
+        let deadline = Date().addingTimeInterval(10)
         while centralManager.state == .unknown || centralManager.state == .resetting {
+            guard Date() < deadline else {
+                Self.log("Bluetooth stayed unresolved for 10s; giving up this attempt")
+                throw IQOSError.bluetoothUnavailable
+            }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
         guard centralManager.state == .poweredOn else {
@@ -185,27 +203,44 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
     }
 
     private func connectPeripheral(_ peripheral: CBPeripheral, timeout: TimeInterval) async throws -> CBPeripheral {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<CBPeripheral, Error>) in
-            if connectContinuation != nil {
-                continuation.resume(throwing: IQOSError.transport("another connection is already in progress"))
+        if peripheral.state == .connected { return peripheral }
+        if peripheral.state == .disconnecting {
+            throw IQOSError.transport("the device is still disconnecting")
+        }
+
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            guard connects[peripheral.identifier] == nil else {
+                continuation.resume(throwing: IQOSError.transport("already connecting to this device"))
                 return
             }
 
-            connectContinuation = continuation
-            targetPeripheralID = peripheral.identifier
-            Self.log("Central connect started: \(peripheral.identifier.uuidString), state=\(peripheral.state.rawValue)")
-            centralManager.connect(peripheral)
-            connectTimeoutTask = Task { [weak self, weak peripheral] in
+            let identifier = peripheral.identifier
+            Self.log("Central connect started: \(identifier.uuidString), state=\(peripheral.state.rawValue)")
+            let timeoutTask = Task { [weak self, weak peripheral] in
                 try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
-                guard let self, let peripheral, self.targetPeripheralID == peripheral.identifier else { return }
-                Self.log("Central connect timed out: \(peripheral.identifier.uuidString)")
-                self.centralManager.cancelPeripheralConnection(peripheral)
-                self.connectContinuation?.resume(throwing: IQOSError.timeout)
-                self.connectContinuation = nil
-                self.targetPeripheralID = nil
-                self.connectTimeoutTask = nil
+                guard let self, !Task.isCancelled,
+                      let attempt = self.connects.removeValue(forKey: identifier) else { return }
+                Self.log("Central connect timed out: \(identifier.uuidString)")
+                if let peripheral {
+                    self.centralManager.cancelPeripheralConnection(peripheral)
+                }
+                attempt.continuation.resume(throwing: IQOSError.timeout)
             }
+            connects[identifier] = ConnectAttempt(continuation: continuation, timeoutTask: timeoutTask)
+            centralManager.connect(peripheral)
         }
+        return peripheral
+    }
+
+    /// Whether CoreBluetooth still holds a live connection to this peripheral.
+    ///
+    /// The owner of a cached transport has to ask: writing to a disconnected
+    /// peripheral does nothing at all, which is indistinguishable from "the device
+    /// ignored us" until every single command has timed out.
+    public func isConnected(_ identifier: UUID) -> Bool {
+        let known = peripherals[identifier]
+            ?? centralManager.retrievePeripherals(withIdentifiers: [identifier]).first
+        return known?.state == .connected
     }
 
     private static func log(_ message: String) {
@@ -252,33 +287,36 @@ extension CoreBluetoothIQOSClient: CBCentralManagerDelegate {
     }
 
     public func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
-        guard peripheral.identifier == targetPeripheralID else { return }
-        Self.log("Central connected: \(peripheral.identifier.uuidString)")
-        connectTimeoutTask?.cancel()
-        connectTimeoutTask = nil
-        connectContinuation?.resume(returning: peripheral)
-        connectContinuation = nil
-        targetPeripheralID = nil
+        let identifier = peripheral.identifier
+        guard let attempt = connects.removeValue(forKey: identifier) else {
+            // A connection this object did not ask for, e.g. one armed for the
+            // background. The transport that builds on it discovers what it needs.
+            Self.log("Central connected (unrequested): \(identifier.uuidString)")
+            return
+        }
+        Self.log("Central connected: \(identifier.uuidString)")
+        attempt.timeoutTask.cancel()
+        attempt.continuation.resume()
     }
 
     public func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
-        guard peripheral.identifier == targetPeripheralID else { return }
-        Self.log("Central failed to connect: \(peripheral.identifier.uuidString), error=\(String(describing: error))")
-        connectTimeoutTask?.cancel()
-        connectTimeoutTask = nil
-        connectContinuation?.resume(throwing: error ?? IQOSError.transport("failed to connect"))
-        connectContinuation = nil
-        targetPeripheralID = nil
+        let identifier = peripheral.identifier
+        Self.log("Central failed to connect: \(identifier.uuidString), error=\(String(describing: error))")
+        guard let attempt = connects.removeValue(forKey: identifier) else { return }
+        attempt.timeoutTask.cancel()
+        attempt.continuation.resume(throwing: error ?? IQOSError.transport("failed to connect"))
     }
 
     public func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
-        Self.log("Central disconnected: \(peripheral.identifier.uuidString), error=\(String(describing: error))")
-        guard peripheral.identifier == targetPeripheralID else { return }
-        connectTimeoutTask?.cancel()
-        connectTimeoutTask = nil
-        connectContinuation?.resume(throwing: error ?? IQOSError.transport("disconnected while connecting"))
-        connectContinuation = nil
-        targetPeripheralID = nil
+        let identifier = peripheral.identifier
+        Self.log("Central disconnected: \(identifier.uuidString), error=\(String(describing: error))")
+        if let attempt = connects.removeValue(forKey: identifier) {
+            attempt.timeoutTask.cancel()
+            attempt.continuation.resume(throwing: error ?? IQOSError.transport("disconnected while connecting"))
+        }
+        // An established connection also ends here, and the owner has to hear about
+        // it: its cached transport is dead and every later command would time out.
+        onDisconnect?(identifier, error.map { String(describing: $0) })
     }
 }
 
@@ -425,6 +463,7 @@ public final class CoreBluetoothIQOSTransport: NSObject, IQOSTransport, @uncheck
         guard let characteristic = scpControlCharacteristic else {
             throw IQOSError.characteristicNotFound(IQOSProtocol.scpControlCharacteristicUUID)
         }
+        try requireConnected()
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             if writeContinuation != nil {
                 continuation.resume(throwing: IQOSError.transport("another write is already in progress"))
@@ -443,9 +482,27 @@ public final class CoreBluetoothIQOSTransport: NSObject, IQOSTransport, @uncheck
         }
     }
 
+    /// Everything on this transport is dead once the connection is gone, so say so
+    /// immediately instead of letting each command time out on its own.
+    private func requireConnected() throws {
+        guard peripheral.state == .connected else {
+            throw IQOSError.transport("device not connected")
+        }
+    }
+
     private func discover() async throws {
+        try requireConnected()
         try await withCheckedThrowingContinuation { continuation in
             discoveryContinuation = continuation
+            // A peripheral that accepts the connect but never answers the service
+            // query would otherwise hold this continuation, and the device's whole
+            // work chain behind it, forever.
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                guard let self, let pending = self.discoveryContinuation else { return }
+                self.discoveryContinuation = nil
+                pending.resume(throwing: IQOSError.timeout)
+            }
             peripheral.discoverServices([
                 CBUUID(string: IQOSProtocol.deviceInfoServiceUUID),
                 CBUUID(string: IQOSProtocol.coreServiceUUID)
@@ -455,7 +512,8 @@ public final class CoreBluetoothIQOSTransport: NSObject, IQOSTransport, @uncheck
     }
 
     private func read(_ characteristic: CBCharacteristic) async throws -> [UInt8] {
-        try await withCheckedThrowingContinuation { continuation in
+        try requireConnected()
+        return try await withCheckedThrowingContinuation { continuation in
             readContinuations[characteristic.uuid] = continuation
             peripheral.readValue(for: characteristic)
         }

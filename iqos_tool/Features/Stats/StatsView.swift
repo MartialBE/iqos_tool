@@ -49,6 +49,7 @@ struct StatsView: View {
                     if deviceScope == nil, manager.knownDevices.count > 1 {
                         breakdownCard
                     }
+                    lifetimeCard
                 }
                 .padding(16)
             }
@@ -84,7 +85,7 @@ struct StatsView: View {
             options: [String?.none] + manager.knownDevices.map { Optional($0.id) },
             title: { id in
                 guard let id else { return String(localized: "All devices") }
-                return manager.knownDevices.first { $0.id == id }?.name ?? id
+                return manager.knownDevices.first { $0.id == id }?.displayName ?? id
             },
             selection: $deviceScope
         )
@@ -289,6 +290,62 @@ struct StatsView: View {
                         if totals.sticks > 0 {
                             Text("\(Int(Double(row.totals.sticks) / Double(totals.sticks) * 100))%")
                                 .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The device's own lifetime counters, next to what this app could attribute to
+    /// a period.
+    ///
+    /// The range filter above decides what the app recorded; these numbers do not
+    /// follow it, because the device only ever reports one running total. Showing
+    /// both is the honest picture: "everything this device ever did" and "what this
+    /// period holds".
+    private var lifetimeCard: some View {
+        let rows = UsageQuery.lifetime(in: manager.ledger, deviceID: deviceScope)
+        let totalSticks = rows.reduce(0) { $0 + ($1.counters?.sticks ?? 0) }
+        return GlassCard(tint: .purple) {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionHeading(
+                    "Lifetime totals",
+                    subtitle: "Counted by the device from new, so it includes time before the app"
+                )
+                if rows.isEmpty {
+                    Text("No lifetime counters yet. They arrive with the first successful read.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(rows) { row in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(verbatim: row.device.name).font(.subheadline)
+                            Spacer()
+                            if let counters = row.counters {
+                                Text("\(counters.sticks) sticks")
+                                    .font(.subheadline.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        if let counters = row.counters {
+                            Text(
+                                "\(counters.puffs) puffs · \(String(format: "%.1f", Double(counters.heatingSeconds) / 3600)) h heating"
+                            )
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            if totalSticks > 0, rows.count > 1 {
+                                ProgressView(value: Double(counters.sticks), total: Double(totalSticks))
+                                    .tint(.purple)
+                            }
+                            Text("This app watched \(row.recorded.sticks) sticks and \(row.recorded.puffs) puffs grow.")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        } else {
+                            Text("Not read yet")
+                                .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
                     }

@@ -15,6 +15,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.0.1",
+          "buildVersion": "8",
+          "date": "2026-12-03",
+          "localizedDescription": "Fixes connecting to a second device, drops stale Bluetooth links instead of timing out on them, adds device names, lifetime totals, a debug logging switch and diagnostics export, and puts the price keyboard away.",
+          "downloadURL": "https://github.com/jonas7414/iqos_tool_ios_app/releases/download/v2.0.1/iqos_tool-v2.0.1.ipa",
+          "size": 2704495,
+          "minOSVersion": "26.4"
+        },
+        {
           "version": "2.0.0",
           "buildVersion": "7",
           "date": "2026-12-03",
@@ -54,6 +63,13 @@
     }
   ],
   "news": [
+    {
+      "title": "IQ Tool 2.0.1",
+      "identifier": "iq-tool-2.0.1",
+      "caption": "Connection fixes, device names, lifetime totals, and diagnostics export.",
+      "date": "2026-12-03",
+      "tintColor": "0A84FF"
+    },
     {
       "title": "IQ Tool 2.0.0",
       "identifier": "iq-tool-2.0.0",
