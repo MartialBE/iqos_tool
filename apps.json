@@ -15,6 +15,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.0.0",
+          "buildVersion": "7",
+          "date": "2026-12-03",
+          "localizedDescription": "Full redesign: a per-device usage ledger with hour-to-year statistics, report image export, a home screen widget, deferred settings that survive being offline, and an optional health lock after each new stick.",
+          "downloadURL": "https://github.com/jonas7414/iqos_tool_ios_app/releases/download/v2.0.0/iqos_tool-v2.0.0.ipa",
+          "size": 2637045,
+          "minOSVersion": "26.4"
+        },
+        {
           "version": "1.0.4",
           "buildVersion": "5",
           "date": "2026-05-13",
@@ -45,6 +54,13 @@
     }
   ],
   "news": [
+    {
+      "title": "IQ Tool 2.0.0",
+      "identifier": "iq-tool-2.0.0",
+      "caption": "Redesigned UI, usage ledger with statistics and reports, widget, and health lock.",
+      "date": "2026-12-03",
+      "tintColor": "0A84FF"
+    },
     {
       "title": "IQ Tool 1.0.4",
       "identifier": "iq-tool-1.0.4",

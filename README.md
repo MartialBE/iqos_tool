@@ -19,13 +19,16 @@ This app is inspired by and derived from the device-control research in [`haunte
 
 ## Features
 
-- Scan nearby devices and connect to known devices.
-- View device name, model, connection status, battery level, and signal strength.
+- Scan nearby devices and connect to known devices, several at once.
+- View device name, model, connection status, battery level, signal strength, serial number, firmware, product number and temperature.
 - Read firmware version, product number, total usage count, days used, voltage, and diagnostics.
-- Track today usage, weekly trend, and historical daily records.
-- Use the History page to view daily counts, month total, daily average, and best record.
+- Track usage as a per-device ledger: sticks, puffs, heating time and cost per hour, day, week and year.
+- Switch the statistics page between aggregations and between sticks, puffs, heating time and money, with a heat map, bars, trend, average puffs per stick and daily heating average.
+- Build a report for a month, a year or a custom range and export it as one shareable image.
 - Automatically search for known devices when the app opens, then refresh data after connecting.
 - Configure data refresh interval, background refresh, background scan, and auto search.
+- Set a health lock: after a new stick is detected, the device stays locked for as long as a lock period is set.
+- A widget with today's sticks, puffs, cost, battery and streak, for one device or all of them.
 - Supported device controls:
   - Indicator light brightness
   - Battery mode: Performance / Eco
@@ -80,18 +83,24 @@ Feature support depends on the connected device model and firmware. Some control
 | Battery mode                   | Selected models             |
 | Auto Start                     | Selected models             |
 | Smart Gesture                  | Selected models             |
-| Widgets                        | Temporarily disabled in v1.0.4 |
+| Widgets                        | Supported devices (iOS home screen) |
+
+## Background Behaviour
+
+iOS decides whether a background refresh or a suspended Bluetooth connection ever runs; the app asks and handles whatever it is given. A setting written while the device cannot be reached is queued and applied the next time the app connects, and reads that fail stay at their last known value instead of becoming zero.
 
 ## Support Matrix
 
 | Version | Minimum iOS | Build SDK | Status |
 | ------- | ----------- | --------- | ------ |
+| v2.0.0  | iOS 26.4    | iOS 26.4  | Supported |
 | v1.0.4  | iOS 26.4    | iOS 26.4  | Supported |
 
 ## Known Issues
 
-1. Widgets and App Group packaging are temporarily disabled in v1.0.4 to improve SideStore installation and resigning compatibility.
-2. The displayed days-used count may be incorrect. A future release will revisit the diagnostics parsing and display logic.
+1. The displayed days-used count may be incorrect. A future release will revisit the diagnostics parsing and display logic.
+2. The health lock can only unlock the device while the app can reach it. The scheduled notification is what gets the app opened in time, so deny notification permission and the lock will wait for your next connection instead.
+3. A new stick is detected from the device's lifetime counters, so consumption that happens while another app or a computer holds the connection is attributed to the first read afterwards.
 
 ## Requirements
 
@@ -141,17 +150,18 @@ xcodebuild \
 .
 ├── apps.json
 ├── iqos_tool.xcodeproj
+├── Shared/              # ledger totals, money formatting, widget snapshot
 ├── iqos_tool/
-│   ├── ContentView.swift
-│   ├── TodayUsageStore.swift
-│   ├── iqos_toolApp.swift
-│   ├── IQOSClient/
+│   ├── App/             # compliance gate, root navigation
+│   ├── Design/          # Liquid Glass design system
+│   ├── Domain/          # ledger, queries, totals, store
+│   ├── Features/        # devices, stats, report, settings
+│   ├── IQOSClient/      # protocol, transport, CoreBluetooth client
+│   ├── Services/        # device manager, stores, notifications, background
 │   ├── en.lproj/
+│   ├── zh-Hans.lproj/
 │   └── zh-Hant.lproj/
 ├── iqos_tool_widget/
-│   ├── iqos_tool_widget.swift
-│   ├── en.lproj/
-│   └── zh-Hant.lproj/
 ├── iqos_toolTests/
 └── iqos_toolUITests/
 ```
