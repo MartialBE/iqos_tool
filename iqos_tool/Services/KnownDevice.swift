@@ -46,8 +46,8 @@ struct KnownDevice: Codable, Identifiable, Equatable, Sendable {
         isAutoRefreshEnabled: Bool = true
     ) {
         self.id = id
-
         self.name = name
+        self.customName = customName
         self.model = model
         self.serialNumber = serialNumber
         self.internalSerial = internalSerial

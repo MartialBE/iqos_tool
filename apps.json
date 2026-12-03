@@ -20,7 +20,7 @@
           "date": "2026-12-03",
           "localizedDescription": "Fixes connecting to a second device, drops stale Bluetooth links instead of timing out on them, adds device names, lifetime totals, a debug logging switch and diagnostics export, and puts the price keyboard away.",
           "downloadURL": "https://github.com/jonas7414/iqos_tool_ios_app/releases/download/v2.0.1/iqos_tool-v2.0.1.ipa",
-          "size": 2704495,
+          "size": 2704557,
           "minOSVersion": "26.4"
         },
         {
