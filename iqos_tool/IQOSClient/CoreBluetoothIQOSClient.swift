@@ -89,6 +89,38 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
         return IQOSDevice(transport: transport, identifier: connected.identifier, localName: connected.name)
     }
 
+    /// Arm a connection attempt the system keeps pending.
+    ///
+    /// With the `bluetooth-central` background mode, iOS holds a pending connect
+    /// while the app is suspended and wakes it when the peripheral appears. The
+    /// IQOS only advertises while it is awake (a puff, a charger, a button), so
+    /// arming one of these per known device is what turns "the app was closed" into
+    /// "the app noticed the next time you used the device".
+    @discardableResult
+    public func armPendingConnection(identifier: UUID, localName: String?) -> Bool {
+        let serviceUUID = CBUUID(string: IQOSProtocol.coreServiceUUID)
+        let peripheral = peripherals[identifier]
+            ?? centralManager.retrievePeripherals(withIdentifiers: [identifier]).first
+            ?? centralManager.retrieveConnectedPeripherals(withServices: [serviceUUID])
+                .first(where: { $0.identifier == identifier })
+
+        guard let peripheral else {
+            Self.log("Cannot arm connection: peripheral \(identifier.uuidString) unknown to the system")
+            return false
+        }
+
+        peripherals[identifier] = peripheral
+        // The transport becomes the peripheral's delegate once it is built on
+        // connect; arming only needs the central to hold the attempt.
+        if peripheral.state == .connected {
+            Self.log("Armed connection: \(identifier.uuidString) is already connected")
+            return true
+        }
+        centralManager.connect(peripheral, options: nil)
+        Self.log("Armed pending connection: \(identifier.uuidString) (\(localName ?? "-"))")
+        return true
+    }
+
     public func connectToKnownDevice(identifier: UUID, localName: String?, timeout: TimeInterval = 12) async throws -> IQOSDevice {
         try await waitUntilPoweredOn()
         Self.log("Known device connect requested: \(identifier.uuidString)")

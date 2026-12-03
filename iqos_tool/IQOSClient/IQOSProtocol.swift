@@ -327,6 +327,29 @@ enum IQOSProtocolParser {
     /// `0…100`, while the flag register (`C0/0x8E`) holds `0x64`/`0x1E` or
     /// `0x01`/`0x00`. The UI only offers the two presets, so a percentage is
     /// mapped onto the nearer of them.
+    /// The raw brightness as a percentage, normalising both register encodings.
+    ///
+    /// The percentage register already holds `0…100`; the flag register only knows
+    /// its two presets, so it reports `100`/`30` and nothing in between.
+    static func brightnessPercentage(from frame: IQOSFrame, isPercent: Bool) throws -> UInt8 {
+        try rejectIfRefused(frame, "Indicator light brightness")
+        guard let raw = frame.payload.first else {
+            throw IQOSError.protocolDecode("invalid brightness response: payload too short")
+        }
+        guard isPercent else {
+            switch raw {
+            case 0x64, 0x01: return IQOSProtocol.Brightness.highPercent
+            case 0x1E: return IQOSProtocol.Brightness.lowPercent
+            case 0x00: return 0
+            default: throw IQOSError.protocolDecode("invalid brightness response: unknown level \(raw)")
+            }
+        }
+        guard raw <= IQOSProtocol.Brightness.highPercent else {
+            throw IQOSError.protocolDecode("invalid brightness response: \(raw)% is outside 0…100")
+        }
+        return raw
+    }
+
     static func brightness(from frame: IQOSFrame, isPercent: Bool) throws -> IQOSBrightnessLevel {
         try rejectIfRefused(frame, "Indicator light brightness")
         guard let raw = frame.payload.first else {

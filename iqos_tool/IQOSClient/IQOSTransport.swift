@@ -75,6 +75,42 @@ public actor IQOSDevice {
     /// is received, whether or not it accepts the setting, so the write alone
     /// proves nothing - firmware v145.4.3 refuses the holder register outright
     /// and replied success to the old command anyway.
+    /// Brightness as the device stores it, `0…100`.
+    public func readBrightnessPercentage() async throws -> UInt8 {
+        try require(.brightness)
+        let frame = try await request(registers.brightness)
+        return try IQOSProtocolParser.brightnessPercentage(
+            from: frame,
+            isPercent: registers.brightnessIsPercent
+        )
+    }
+
+    /// Set an arbitrary brightness level.
+    ///
+    /// The percentage register takes the value directly; the older flag register
+    /// cannot, so it gets the nearest preset instead of failing the whole call.
+    public func setBrightness(percentage: UInt8) async throws {
+        try require(.brightness)
+        let clamped = min(percentage, IQOSProtocol.Brightness.highPercent)
+        if !registers.brightnessIsPercent {
+            try await setBrightness(
+                clamped >= IQOSProtocol.Brightness.highPercent / 2 ? .high : .low
+            )
+            return
+        }
+
+        let register = registers.brightness
+        let value = [clamped, 0x00, 0x00, 0x00]
+        try await transport.write(IQOSProtocol.write(register, value: value), register: register)
+
+        let applied = try await readBrightnessPercentage()
+        guard applied == clamped else {
+            throw IQOSError.protocolDecode(
+                "brightness did not change: asked for \(clamped)%, device reports \(applied)%"
+            )
+        }
+    }
+
     public func setBrightness(_ level: IQOSBrightnessLevel) async throws {
         try require(.brightness)
         let register = registers.brightness
@@ -296,6 +332,15 @@ public actor IQOSDevice {
                 value: [0x10, 0x00, UInt8(register >> 8), UInt8(register & 0x00FF)]
             )
         )
+    }
+
+    /// Serial number stored in the device's own register (`C0/0x0C`).
+    ///
+    /// Distinct from [`IQOSDeviceInfo.serialNumber`], which is the Bluetooth
+    /// `2A25` value the OS caches and can be absent for a peripheral that has not
+    /// been re-discovered since the app started.
+    public func readInternalSerial() async throws -> String {
+        try IQOSProtocolParser.productNumber(from: await request(IQOSProtocol.serialRegister))
     }
 
     /// Find My IQOS: `C0/0x89` with `01 1E` starts the burst, `00 1E` stops it.
