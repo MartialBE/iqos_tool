@@ -262,11 +262,16 @@ public final class CoreBluetoothIQOSTransport: NSObject, IQOSTransport, @uncheck
     private var pendingReply: PendingReply?
     private var writeContinuation: CheckedContinuation<Void, Error>?
 
-    /// A read awaiting the notification carrying its register reply.
+    /// A command awaiting the notification carrying its register reply.
+    ///
+    /// A read waits for a frame and fails on timeout. A write waits for the
+    /// device's verdict and treats silence as acceptance, because the firmware
+    /// only speaks up when it refuses.
     private struct PendingReply {
         let register: UInt16
-        let continuation: CheckedContinuation<IQOSFrame, Error>
+        let continuation: CheckedContinuation<IQOSFrame?, Error>
         let timeoutTask: Task<Void, Never>
+        let timeoutIsReply: Bool
     }
     private var writeTimeoutTask: Task<Void, Never>?
     private var discoveryContinuation: CheckedContinuation<Void, Error>?
@@ -295,6 +300,53 @@ public final class CoreBluetoothIQOSTransport: NSObject, IQOSTransport, @uncheck
         register: Register,
         timeout: TimeInterval = 5
     ) async throws -> IQOSFrame {
+        guard let frame = try await exchange(
+            command,
+            register: register,
+            timeout: timeout,
+            timeoutIsReply: false
+        ) else {
+            throw IQOSError.timeout
+        }
+        return frame
+    }
+
+    /// Send a write and wait for the device's verdict on the same register.
+    public func write(
+        _ command: [UInt8],
+        register: Register,
+        timeout: TimeInterval = 1.5
+    ) async throws {
+        guard let verdict = try await exchange(
+            command,
+            register: register,
+            timeout: timeout,
+            timeoutIsReply: true
+        ) else {
+            return
+        }
+        try Self.throwIfRefused(verdict, command: command)
+    }
+
+    static func throwIfRefused(_ frame: IQOSFrame, command: [UInt8]) throws {
+        guard let code = frame.rejectionCode else { return }
+        let register = String(format: "0x%02X", frame.register)
+        throw IQOSError.unsupported(
+            String(
+                format: "the device refused %@ (0x%02X) on register %@",
+                command.map { String(format: "%02X", $0) }.joined(separator: " "),
+                code,
+                register
+            )
+        )
+    }
+
+    private func exchange(
+        _ command: [UInt8],
+        register: Register,
+        timeout: TimeInterval,
+        timeoutIsReply: Bool
+    ) async throws -> IQOSFrame? {
         let address = register.address
         return try await withCheckedThrowingContinuation { continuation in
             if pendingReply != nil {
@@ -306,12 +358,18 @@ public final class CoreBluetoothIQOSTransport: NSObject, IQOSTransport, @uncheck
                 try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
                 guard let self, let pending = self.pendingReply, pending.register == address else { return }
                 self.pendingReply = nil
-                pending.continuation.resume(throwing: IQOSError.timeout)
+                if timeoutIsReply {
+                    // Nothing came back: the device did not object to the write.
+                    pending.continuation.resume(returning: nil)
+                } else {
+                    pending.continuation.resume(throwing: IQOSError.timeout)
+                }
             }
             pendingReply = PendingReply(
                 register: address,
                 continuation: continuation,
-                timeoutTask: timeoutTask
+                timeoutTask: timeoutTask,
+                timeoutIsReply: timeoutIsReply
             )
 
             Task {

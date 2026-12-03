@@ -41,14 +41,26 @@ public enum IQOSDeviceModel: String, Codable, CaseIterable, Sendable {
         self == .iluma || self == .ilumaPrime || self == .ilumaI || self == .ilumaIPrime
     }
 
+    /// Which settings the firmware actually answers for this model.
+    ///
+    /// ILUMA i ONE was probed on hardware: of the settings registers only
+    /// brightness, Auto Start, FlexPuff and the lock flag exist. Smart Gesture,
+    /// Pause Mode, FlexBattery, the vibration block and Find My IQOS are all
+    /// refused (`C9/0x93`, `C9/0x8C`, `C9/0x94`, `C9/0x13`, `C0/0x89` reply with
+    /// rejection code 2 or 259), so offering them would only produce switches
+    /// that silently do nothing.
     public func supports(_ capability: IQOSDeviceCapability) -> Bool {
         switch capability {
-        case .brightness, .vibration, .deviceLock:
+        case .brightness, .deviceLock:
             self != .unknown
-        case .flexPuff, .flexBattery:
+        case .vibration, .findMyIQOS:
+            self != .unknown && self != .ilumaIOne
+        case .flexPuff:
+            self == .ilumaI || self == .ilumaIPrime || self == .ilumaIOne
+        case .flexBattery:
             self == .ilumaI || self == .ilumaIPrime
         case .smartGesture:
-            self == .iluma || self == .ilumaPrime || isIlumaIFamily
+            self == .iluma || self == .ilumaPrime || self == .ilumaI || self == .ilumaIPrime
         case .autoStart:
             isIlumaIFamily
         case .chargeStartVibration:
@@ -66,6 +78,7 @@ public enum IQOSDeviceCapability: Sendable {
     case autoStart
     case deviceLock
     case chargeStartVibration
+    case findMyIQOS
 }
 
 public struct IQOSDeviceInfo: Codable, Equatable, Sendable {

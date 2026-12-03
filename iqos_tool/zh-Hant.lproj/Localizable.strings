@@ -33,6 +33,7 @@
 "Debug Mode" = "Debug 模式";
 "Eco" = "節能";
 "Eco battery mode" = "Eco 電池模式";
+"Extra puffs from FlexPuff sticks" = "使用 FlexPuff 煙彈可多抽幾口";
 "Find" = "尋找";
 "Find device command sent" = "已送出尋找裝置指令";
 "Firmware" = "韌體";
@@ -41,7 +42,6 @@
 "High" = "高";
 "Home" = "首頁";
 "IQ Tool" = "IQ Tool";
-"ILUMA i / i PRIME" = "ILUMA i / i PRIME";
 "Light" = "淺色";
 "Lock" = "鎖定";
 "Low" = "低";

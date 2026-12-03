@@ -69,13 +69,47 @@ enum IQOSProtocol {
     /// Register holding the firmware signature block.
     static let firmwareRegister = Register(network: 0xC0, address: 0x00)
 
-    /// Brightness setting. Read is rejected on ILUMA i ONE firmware v145.4.3.
-    static let brightnessRegister = Register(network: 0xC0, address: 0x8E)
-    /// FlexPuff setting; read via selector on network `0xD2`.
+    /// Registers that differ between device families.
+    ///
+    /// `ilumaIOne` is capture verified on hardware: product code `4PT`, firmware
+    /// `IQOS 4.1M SW v145.4.3`. Each value was written, read back and restored.
+    /// `holderBased` is the mapping taken from two-piece packet captures; the
+    /// reads it issues (`C9/0x93`, `C0/0x8E`) are **refused** by the firmware
+    /// above, so treat it as unverified.
+    ///
+    /// The whole difference is the network byte: a one-piece device answers on
+    /// `0xC0` where a holder-based device answers on `0xC9`.
+    struct FamilyRegisters: Sendable {
+        /// Indicator-light brightness.
+        var brightness: Register
+        /// Auto Start / Pause Mode / Smart Gesture, addressed by a selector byte.
+        var gesture: Register
+        /// Lock flag; `lockValue` locks, `unlockValue` unlocks.
+        var lock: Register
+        /// The brightness register holds a `0…100` percentage rather than a flag.
+        var brightnessIsPercent: Bool
+
+        static let ilumaIOne = FamilyRegisters(
+            brightness: Register(network: 0xC0, address: 0x90),
+            gesture: Register(network: 0xC0, address: 0x93),
+            lock: Register(network: 0xC0, address: 0x10),
+            brightnessIsPercent: true
+        )
+
+        static let holderBased = FamilyRegisters(
+            brightness: Register(network: 0xC0, address: 0x8E),
+            gesture: Register(network: 0xC9, address: 0x93),
+            lock: Register(network: 0xC9, address: 0x10),
+            brightnessIsPercent: false
+        )
+
+        static func registers(for model: IQOSDeviceModel) -> FamilyRegisters {
+            model == .ilumaIOne ? .ilumaIOne : .holderBased
+        }
+    }
+
+    /// FlexPuff setting; read via selector on network `0xD2` (mirrored on `0xC9`).
     static let flexPuffRegister = Register(network: 0xD2, address: 0x89)
-    /// Bitfield holding Auto Start (`0x01`), Pause Mode (`0x02`) and
-    /// Smart Gesture (`0x04`). Reads and writes both go to network `0xC9`.
-    static let gestureRegister = Register(network: 0xC9, address: 0x93)
     /// FlexBattery mode (`0x94`), reached with a plain read.
     static let flexBatteryRegister = Register(network: 0xC9, address: 0x94)
     /// Vibration flags, reached with a plain read on `0xC9/0x8C`.
@@ -83,18 +117,23 @@ enum IQOSProtocol {
     /// Charge-start vibration bit, a parameterised read with selector `0x04`.
     static let chargeStartVibrationRegister = Register(network: 0xC9, address: 0x13)
 
-    /// Device lock, `C9/0x10`. Three commands: set the flag, read it back, confirm.
-    static let lockCommands: [[UInt8]] = [
-        write(Register(network: 0xC9, address: 0x10), value: [0x02, 0xFF, 0, 0]),
-        read(Register(network: 0xC9, address: 0x10)),
-        read(Register(network: 0xC0, address: 0x01))
-    ]
-    /// Device unlock; the same sequence with the flag cleared.
-    static let unlockCommands: [[UInt8]] = [
-        write(Register(network: 0xC9, address: 0x10), value: [0x00, 0x00, 0, 0]),
-        read(Register(network: 0xC9, address: 0x10)),
-        read(Register(network: 0xC0, address: 0x01))
-    ]
+    /// Lock payloads: the first two bytes carry the flag, the rest is padding.
+    static let lockValue: [UInt8] = [0x02, 0xFF, 0x00, 0x00]
+    static let unlockValue: [UInt8] = [0x00, 0x00, 0x00, 0x00]
+
+    /// Brightness presets. The percentage register accepts `0…100` and clamps
+    /// above 100; the flag register only knows the two endpoints.
+    enum Brightness {
+        static let highPercent: UInt8 = 100
+        static let lowPercent: UInt8 = 30
+
+        static func percent(for level: IQOSBrightnessLevel) -> UInt8 {
+            switch level {
+            case .high: return highPercent
+            case .low: return lowPercent
+            }
+        }
+    }
 
     /// Command class bytes.
     enum Op {
@@ -186,6 +225,8 @@ extension IQOSProtocol {
 /// A decoded SCP notification.
 public struct IQOSFrame: Sendable, Equatable {
     public enum Kind: Equatable, Sendable {
+        /// Type 0: the device accepted a write. Carries no payload.
+        case acknowledgement
         case scalar
         case text
         case block
@@ -201,7 +242,10 @@ public struct IQOSFrame: Sendable, Equatable {
     public let raw: [UInt8]
 
     public init?(raw: [UInt8]) {
-        guard raw.count >= 6, raw[0] == 0x00 else { return nil }
+        // A write acknowledgement carries no payload: `00 net header a_hi crc8`
+        // is only five bytes, and it is the frame that says whether the device
+        // accepted a setting.
+        guard raw.count >= 5, raw[0] == 0x00 else { return nil }
         // The trailing byte is the checksum itself; it covers bytes 2...n-2.
         let checksumIndex = raw.index(before: raw.endIndex)
         let checksum = IQOSProtocol.crc8(raw[2..<checksumIndex])
@@ -217,6 +261,7 @@ public struct IQOSFrame: Sendable, Equatable {
 
         let type = (header & 0x3C) >> 2
         switch type {
+        case 0: kind = .acknowledgement
         case 1: kind = .scalar
         case 2: kind = .text
         case 3: kind = .block
@@ -276,16 +321,32 @@ enum IQOSProtocolParser {
         )
     }
 
-    static func brightness(from frame: IQOSFrame) throws -> IQOSBrightnessLevel {
+    /// Decodes the indicator-light brightness.
+    ///
+    /// Two encodings are in the wild: the percentage register (`C0/0x90`) holds
+    /// `0…100`, while the flag register (`C0/0x8E`) holds `0x64`/`0x1E` or
+    /// `0x01`/`0x00`. The UI only offers the two presets, so a percentage is
+    /// mapped onto the nearer of them.
+    static func brightness(from frame: IQOSFrame, isPercent: Bool) throws -> IQOSBrightnessLevel {
         try rejectIfRefused(frame, "Indicator light brightness")
-        guard let value = frame.uint16(at: 0) else {
+        guard let raw = frame.payload.first else {
             throw IQOSError.protocolDecode("invalid brightness response: payload too short")
         }
-        switch value {
-        case 0x64, 0x01: return .high
-        case 0x1E, 0x00: return .low
-        default: throw IQOSError.protocolDecode("invalid brightness response: unknown level \(value)")
+
+        guard isPercent else {
+            switch raw {
+            case 0x64, 0x01: return .high
+            case 0x1E, 0x00: return .low
+            default: throw IQOSError.protocolDecode("invalid brightness response: unknown level \(raw)")
+            }
         }
+
+        guard raw <= IQOSProtocol.Brightness.highPercent else {
+            throw IQOSError.protocolDecode("invalid brightness response: \(raw)% is outside 0…100")
+        }
+        let high = IQOSProtocol.Brightness.highPercent
+        let low = IQOSProtocol.Brightness.lowPercent
+        return abs(Int(raw) - Int(high)) < abs(Int(raw) - Int(low)) ? .high : .low
     }
 
     static func flexPuffEnabled(from frame: IQOSFrame) throws -> Bool {

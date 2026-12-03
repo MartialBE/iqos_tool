@@ -7,12 +7,30 @@ public protocol IQOSTransport: Sendable {
     func readBatteryLevel() async throws -> UInt8
     /// Send a read command and return the reply belonging to `register`.
     func request(_ command: [UInt8], register: Register, timeout: TimeInterval) async throws -> IQOSFrame
+    /// Send a write and wait for the device's own verdict on that register.
+    ///
+    /// A GATT write acknowledgement only means the frame arrived. The device
+    /// answers a write with a type 0 frame when it accepts the setting and a
+    /// type 9 frame with a rejection code when it does not, so a settings write
+    /// that returns without checking this reports success for a refused change.
+    func write(_ command: [UInt8], register: Register, timeout: TimeInterval) async throws
+    /// Fire and forget; use only for commands whose reply carries no meaning.
     func send(_ command: [UInt8]) async throws
 }
 
 public extension IQOSTransport {
     func request(_ command: [UInt8], register: Register) async throws -> IQOSFrame {
         try await request(command, register: register, timeout: 5)
+    }
+
+    func write(_ command: [UInt8], register: Register) async throws {
+        try await write(command, register: register, timeout: 1.5)
+    }
+
+    /// Fallback for transports without a notification channel: the best they can
+    /// do is hand the frame to the device.
+    func write(_ command: [UInt8], register: Register, timeout: TimeInterval) async throws {
+        try await send(command)
     }
 }
 
@@ -36,22 +54,33 @@ public actor IQOSDevice {
 
     // MARK: - Settings
 
+    /// Registers for this device family; a one-piece device answers on `0xC0`
+    /// where a holder-based one answers on `0xC9`.
+    private var registers: IQOSProtocol.FamilyRegisters {
+        IQOSProtocol.FamilyRegisters.registers(for: transport.model)
+    }
+
     public func readBrightness() async throws -> IQOSBrightnessLevel {
         try require(.brightness)
-        let frame = try await request(IQOSProtocol.brightnessRegister)
-        return try IQOSProtocolParser.brightness(from: frame)
+        let frame = try await request(registers.brightness)
+        return try IQOSProtocolParser.brightness(
+            from: frame,
+            isPercent: registers.brightnessIsPercent
+        )
     }
 
     /// Apply the brightness level, then read it back.
     ///
-    /// The device acknowledges a `withResponse` write as soon as the frame is
-    /// received, whether or not it accepts the setting, so the write alone proves
-    /// nothing. Firmware v145.4.3 refuses this register outright on ILUMA i ONE.
+    /// The device acknowledges a `withResponse` GATT write as soon as the frame
+    /// is received, whether or not it accepts the setting, so the write alone
+    /// proves nothing - firmware v145.4.3 refuses the holder register outright
+    /// and replied success to the old command anyway.
     public func setBrightness(_ level: IQOSBrightnessLevel) async throws {
         try require(.brightness)
-        for command in brightnessCommands(for: level) {
-            try await transport.send(command)
-        }
+        let register = registers.brightness
+        let value = [IQOSProtocol.Brightness.percent(for: level), 0x00, 0x00, 0x00]
+        try await transport.write(IQOSProtocol.write(register, value: value), register: register)
+
         let applied = try await readBrightness()
         guard applied == level else {
             throw IQOSError.protocolDecode(
@@ -71,8 +100,13 @@ public actor IQOSDevice {
 
     public func setFlexPuffEnabled(_ enabled: Bool) async throws {
         try require(.flexPuff)
-        try await transport.send(
-            IQOSProtocol.write(IQOSProtocol.flexPuffRegister, value: [0x03, enabled ? 0x01 : 0x00, 0, 0])
+        let register = IQOSProtocol.flexPuffRegister
+        try await transport.write(
+            IQOSProtocol.write(
+                register,
+                value: [IQOSProtocol.Selector.flexPuff, enabled ? 0x01 : 0x00, 0, 0]
+            ),
+            register: register
         )
         let applied = try await readFlexPuffEnabled()
         guard applied == enabled else {
@@ -86,7 +120,7 @@ public actor IQOSDevice {
         try require(.flexBattery)
         let mode = try await request(IQOSProtocol.flexBatteryRegister)
         let pause = try await request(
-            IQOSProtocol.gestureRegister,
+            registers.gesture,
             selector: IQOSProtocol.Selector.pauseMode
         )
         return IQOSFlexBatterySettings(
@@ -101,22 +135,26 @@ public actor IQOSDevice {
 
     public func setFlexBatterySettings(_ settings: IQOSFlexBatterySettings) async throws {
         try require(.flexBattery)
-        try await transport.send(
+        let modeRegister = IQOSProtocol.flexBatteryRegister
+        try await transport.write(
             IQOSProtocol.write(
-                IQOSProtocol.flexBatteryRegister,
+                modeRegister,
                 value: [settings.mode == .eco ? 0x01 : 0x00, 0, 0, 0]
-            )
+            ),
+            register: modeRegister
         )
         if let pauseMode = settings.pauseMode {
-            try await transport.send(
+            let gestureRegister = registers.gesture
+            try await transport.write(
                 IQOSProtocol.write(
-                    IQOSProtocol.gestureRegister,
+                    gestureRegister,
                     value: [
                         IQOSProtocol.Selector.pauseMode,
                         pauseMode ? 0x01 : 0x00,
                         0, 0
                     ]
-                )
+                ),
+                register: gestureRegister
             )
         }
 
@@ -132,7 +170,7 @@ public actor IQOSDevice {
     public func readSmartGestureEnabled() async throws -> Bool {
         try require(.smartGesture)
         let frame = try await request(
-            IQOSProtocol.gestureRegister,
+            registers.gesture,
             selector: IQOSProtocol.Selector.signal
         )
         return try IQOSProtocolParser.gestureFlag(
@@ -144,11 +182,13 @@ public actor IQOSDevice {
 
     public func setSmartGestureEnabled(_ enabled: Bool) async throws {
         try require(.smartGesture)
-        try await transport.send(
+        let register = registers.gesture
+        try await transport.write(
             IQOSProtocol.write(
-                IQOSProtocol.gestureRegister,
+                register,
                 value: [IQOSProtocol.Selector.signal, enabled ? 0x01 : 0x00, 0, 0]
-            )
+            ),
+            register: register
         )
         let applied = try await readSmartGestureEnabled()
         guard applied == enabled else {
@@ -161,7 +201,7 @@ public actor IQOSDevice {
     public func readAutoStartEnabled() async throws -> Bool {
         try require(.autoStart)
         let frame = try await request(
-            IQOSProtocol.gestureRegister,
+            registers.gesture,
             selector: IQOSProtocol.Selector.autoStart
         )
         return try IQOSProtocolParser.gestureFlag(
@@ -173,11 +213,13 @@ public actor IQOSDevice {
 
     public func setAutoStartEnabled(_ enabled: Bool) async throws {
         try require(.autoStart)
-        try await transport.send(
+        let register = registers.gesture
+        try await transport.write(
             IQOSProtocol.write(
-                IQOSProtocol.gestureRegister,
+                register,
                 value: [IQOSProtocol.Selector.autoStart, enabled ? 0x01 : 0x00, 0, 0]
-            )
+            ),
+            register: register
         )
         let applied = try await readAutoStartEnabled()
         guard applied == enabled else {
@@ -187,20 +229,37 @@ public actor IQOSDevice {
         }
     }
 
-    /// Locking is a three command sequence on `0xC9/0x10`: set the flag, read the
-    /// register back, then confirm on `0xC0/0x01`. A single write is ignored.
     public func lock() async throws {
-        try require(.deviceLock)
-        for command in IQOSProtocol.lockCommands {
-            try await transport.send(command)
-        }
+        try await setLocked(true)
     }
 
     /// Unlocking mirrors [`lock()`](lock()), clearing the same flag.
     public func unlock() async throws {
+        try await setLocked(false)
+    }
+
+    /// Write the lock flag, then read the register back.
+    ///
+    /// The firmware commits the flag on the read, not on the write, so the
+    /// read-back is part of the operation rather than a verification.
+    private func setLocked(_ locked: Bool) async throws {
         try require(.deviceLock)
-        for command in IQOSProtocol.unlockCommands {
-            try await transport.send(command)
+        let register = registers.lock
+        try await transport.write(
+            IQOSProtocol.write(
+                register,
+                value: locked ? IQOSProtocol.lockValue : IQOSProtocol.unlockValue
+            ),
+            register: register
+        )
+
+        let frame = try await request(register)
+        try IQOSProtocolParser.rejectIfRefused(frame, "Device lock")
+        let applied = (frame.payload.first ?? 0x00) != 0x00
+        guard applied == locked else {
+            throw IQOSError.protocolDecode(
+                "lock did not change: asked for \(locked), device reports \(applied)"
+            )
         }
     }
 
@@ -239,15 +298,24 @@ public actor IQOSDevice {
         )
     }
 
+    /// Find My IQOS: `C0/0x89` with `01 1E` starts the burst, `00 1E` stops it.
+    ///
+    /// ILUMA i ONE refuses this register (rejection code 2), so the command is
+    /// gated and its reply checked instead of being sent blindly.
     public func startFindMyIQOS() async throws {
-        try await transport.send(
-            IQOSProtocol.write(Register(network: 0xC0, address: 0x89), value: [0x01, 0x1E, 0, 0])
-        )
+        try await setFindMyIQOS(active: true)
     }
 
     public func stopFindMyIQOS() async throws {
-        try await transport.send(
-            IQOSProtocol.write(Register(network: 0xC0, address: 0x89), value: [0x00, 0x1E, 0, 0])
+        try await setFindMyIQOS(active: false)
+    }
+
+    private func setFindMyIQOS(active: Bool) async throws {
+        try require(.findMyIQOS)
+        let register = Register(network: 0xC0, address: 0x89)
+        try await transport.write(
+            IQOSProtocol.write(register, value: [active ? 0x01 : 0x00, 0x1E, 0x00, 0x00]),
+            register: register
         )
     }
 
@@ -348,14 +416,4 @@ public actor IQOSDevice {
         }
     }
 
-    /// Brightness is written as a two-register sequence; the LED register takes
-    /// the level and the companion register mirrors it.
-    private func brightnessCommands(for level: IQOSBrightnessLevel) -> [[UInt8]] {
-        let value: UInt8 = level == .high ? 0x64 : 0x1E
-        return [
-            IQOSProtocol.write(IQOSProtocol.brightnessRegister, value: [value, 0, 0, 0]),
-            IQOSProtocol.read(IQOSProtocol.brightnessRegister),
-            IQOSProtocol.write(Register(network: 0xC9, address: 0x90), value: [value, 0, 0, 0])
-        ]
-    }
 }

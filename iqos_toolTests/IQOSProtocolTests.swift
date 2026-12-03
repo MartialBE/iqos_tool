@@ -198,7 +198,7 @@ final class IQOSProtocolTests: XCTestCase {
         // Brightness `0xC0/0x8E`, refused with code 2.
         let brightness = try frame([0x00, 0xC0, 0xA6, 0x23, 0x02, 0x00, 0x00, 0x00, 0xCF])
         XCTAssertTrue(brightness.isRejection)
-        XCTAssertThrowsError(try IQOSProtocolParser.brightness(from: brightness)) { error in
+        XCTAssertThrowsError(try IQOSProtocolParser.brightness(from: brightness, isPercent: false)) { error in
             guard case IQOSError.unsupported = error else {
                 return XCTFail("expected .unsupported, got \(error)")
             }
@@ -272,14 +272,157 @@ final class IQOSProtocolTests: XCTestCase {
         XCTAssertEqual(IQOSDeviceModel(localName: "IQOS ILUMA PRIME"), .ilumaPrime)
     }
 
-    /// FlexPuff is ILUMA i / i PRIME only; this device refuses `0xD2/0x89`, so the
-    /// capability table must not advertise it for the ONE form factor.
+    // MARK: - ILUMA i ONE register map
+
+    /// Every frame below was accepted or produced by an ILUMA i ONE (`4PT`,
+    /// firmware `IQOS 4.1M SW v145.4.3`) on 2026-12-03. Brightness and the
+    /// gesture block answer on network `0xC0` on this device; the holder
+    /// equivalents on `0xC9` are refused with rejection code 2.
+    func testIlumaIOneFramesMatchCapture() {
+        let registers = IQOSProtocol.FamilyRegisters.registers(for: .ilumaIOne)
+
+        XCTAssertEqual(IQOSProtocol.read(registers.brightness), [0x00, 0xC0, 0x00, 0x24, 0xFC])
+        XCTAssertEqual(
+            IQOSProtocol.write(
+                registers.brightness,
+                value: [IQOSProtocol.Brightness.highPercent, 0x00, 0x00, 0x00]
+            ),
+            [0x00, 0xC0, 0x44, 0x24, 0x64, 0x00, 0x00, 0x00, 0x34]
+        )
+        XCTAssertEqual(
+            IQOSProtocol.write(
+                registers.brightness,
+                value: [IQOSProtocol.Brightness.lowPercent, 0x00, 0x00, 0x00]
+            ),
+            [0x00, 0xC0, 0x44, 0x24, 0x1E, 0x00, 0x00, 0x00, 0x9A]
+        )
+
+        XCTAssertEqual(
+            IQOSProtocol.read(registers.gesture, selector: IQOSProtocol.Selector.autoStart),
+            [0x00, 0xC0, 0x07, 0x24, 0x01, 0x00, 0x00, 0x00, 0x22]
+        )
+        XCTAssertEqual(
+            IQOSProtocol.write(
+                registers.gesture,
+                value: [IQOSProtocol.Selector.autoStart, 0x01, 0x00, 0x00]
+            ),
+            [0x00, 0xC0, 0x47, 0x24, 0x01, 0x01, 0x00, 0x00, 0x3F]
+        )
+        XCTAssertEqual(
+            IQOSProtocol.write(
+                registers.gesture,
+                value: [IQOSProtocol.Selector.autoStart, 0x00, 0x00, 0x00]
+            ),
+            [0x00, 0xC0, 0x47, 0x24, 0x01, 0x00, 0x00, 0x00, 0x54]
+        )
+
+        XCTAssertEqual(IQOSProtocol.read(registers.lock), [0x00, 0xC0, 0x00, 0x04, 0x1C])
+        XCTAssertEqual(
+            IQOSProtocol.write(registers.lock, value: IQOSProtocol.lockValue),
+            [0x00, 0xC0, 0x44, 0x04, 0x02, 0xFF, 0x00, 0x00, 0x5A]
+        )
+        XCTAssertEqual(
+            IQOSProtocol.write(registers.lock, value: IQOSProtocol.unlockValue),
+            [0x00, 0xC0, 0x44, 0x04, 0x00, 0x00, 0x00, 0x00, 0x5D]
+        )
+
+        // FlexPuff stays on the holder network even for this one-piece device:
+        // writing `0xD2/0x89` selector 3 is the only settings write that worked
+        // unchanged here, and `0xC9/0x89` mirrors it.
+        XCTAssertEqual(
+            IQOSProtocol.write(
+                IQOSProtocol.flexPuffRegister,
+                value: [IQOSProtocol.Selector.flexPuff, 0x01, 0x00, 0x00]
+            ),
+            [0x00, 0xD2, 0x45, 0x22, 0x03, 0x01, 0x00, 0x00, 0x0A]
+        )
+    }
+
+    /// The device answers an accepted write with type 0 and a refused one with
+    /// type 9. Both fixtures are real replies to the Auto Start and FlexPuff
+    /// writes; telling them apart is what stops a refused setting from reporting
+    /// success.
+    func testWriteVerdictRoundTrips() throws {
+        let accepted = try frame([0x00, 0xC0, 0xC3, 0x24, 0x2E])
+        XCTAssertEqual(accepted.kind, .acknowledgement)
+        XCTAssertFalse(accepted.isRejection)
+        XCTAssertEqual(accepted.register, 0x93)
+
+        let flexPuffAccepted = try frame([0x00, 0x51, 0xC1, 0x22, 0x16])
+        XCTAssertEqual(flexPuffAccepted.kind, .acknowledgement)
+        XCTAssertEqual(flexPuffAccepted.register, 0x89)
+
+        // Writing selector 4 (Smart Gesture) to `C0/0x93`: rejection code 259.
+        let refused = try frame([0x00, 0xC0, 0xE7, 0x24, 0x03, 0x01, 0x00, 0x00, 0xC4])
+        XCTAssertEqual(refused.kind, .rejection(code: 259))
+        XCTAssertEqual(refused.register, 0x93)
+        XCTAssertThrowsError(
+            try CoreBluetoothIQOSTransport.throwIfRefused(refused, command: [0x00, 0xC0, 0x47, 0x24])
+        ) { error in
+            guard case IQOSError.unsupported = error else {
+                return XCTFail("expected .unsupported, got \(error)")
+            }
+        }
+    }
+
+    /// The percentage register holds `0…100`, but the UI offers two presets, so a
+    /// read maps onto the nearer one - including the factory value of 60 that the
+    /// device reports before the app ever wrote to it.
+    func testBrightnessPercentMapsToNearestPreset() throws {
+        let high = try frame([0x00, 0xC0, 0x84, 0x24, 0x64, 0x00, 0x00, 0x00, 0xAE])
+        XCTAssertEqual(try IQOSProtocolParser.brightness(from: high, isPercent: true), .high)
+
+        let low = try frame([0x00, 0xC0, 0x84, 0x24, 0x1E, 0x00, 0x00, 0x00, 0x00])
+        XCTAssertEqual(try IQOSProtocolParser.brightness(from: low, isPercent: true), .low)
+
+        let factory = try frame([0x00, 0xC0, 0x84, 0x24, 0x3C, 0x00, 0x00, 0x00, 0xE2])
+        XCTAssertEqual(try IQOSProtocolParser.brightness(from: factory, isPercent: true), .low)
+
+        let outOfRange = try frame([0x00, 0xC0, 0x84, 0x24, 0x65, 0x00, 0x00, 0x00, 0xB8])
+        XCTAssertThrowsError(try IQOSProtocolParser.brightness(from: outOfRange, isPercent: true))
+    }
+
+    /// The lock flag is committed by reading the register after writing it, and
+    /// the reply carries the flag in its first payload byte.
+    func testLockFlagRoundTrips() throws {
+        let locked = try frame([0x00, 0xC0, 0x84, 0x04, 0x02, 0xFF, 0x00, 0x00, 0xC0])
+        XCTAssertEqual(locked.register, 0x10)
+        XCTAssertNotEqual(locked.payload.first, 0x00)
+
+        let unlocked = try frame([0x00, 0xC0, 0x84, 0x04, 0x00, 0x00, 0x00, 0x00, 0xC7])
+        XCTAssertEqual(unlocked.payload.first, 0x00)
+    }
+
+    /// One-piece models answer on `0xC0` where holder models answer on `0xC9`;
+    /// `0xC0/0x8E` and `0xC9/0x93` are refused here, which is why the map has to
+    /// follow the model instead of being a single global constant.
+    func testFamilyRegistersFollowTheDevice() {
+        let onePiece = IQOSProtocol.FamilyRegisters.registers(for: .ilumaIOne)
+        XCTAssertEqual(onePiece.brightness, Register(network: 0xC0, address: 0x90))
+        XCTAssertEqual(onePiece.gesture, Register(network: 0xC0, address: 0x93))
+        XCTAssertEqual(onePiece.lock, Register(network: 0xC0, address: 0x10))
+        XCTAssertTrue(onePiece.brightnessIsPercent)
+
+        let holder = IQOSProtocol.FamilyRegisters.registers(for: .ilumaI)
+        XCTAssertEqual(holder.brightness, Register(network: 0xC0, address: 0x8E))
+        XCTAssertEqual(holder.gesture, Register(network: 0xC9, address: 0x93))
+        XCTAssertFalse(holder.brightnessIsPercent)
+    }
+
+    /// Capabilities must match what the firmware answers on ILUMA i ONE.
     func testCapabilityTableMatchesHardware() {
-        XCTAssertFalse(IQOSDeviceModel.ilumaIOne.supports(.flexPuff))
-        XCTAssertFalse(IQOSDeviceModel.ilumaOne.supports(.flexPuff))
+        XCTAssertTrue(IQOSDeviceModel.ilumaIOne.supports(.brightness))
+        XCTAssertTrue(IQOSDeviceModel.ilumaIOne.supports(.autoStart))
+        XCTAssertTrue(IQOSDeviceModel.ilumaIOne.supports(.flexPuff))
+        XCTAssertTrue(IQOSDeviceModel.ilumaIOne.supports(.deviceLock))
+
+        XCTAssertFalse(IQOSDeviceModel.ilumaIOne.supports(.smartGesture))
+        XCTAssertFalse(IQOSDeviceModel.ilumaIOne.supports(.vibration))
+        XCTAssertFalse(IQOSDeviceModel.ilumaIOne.supports(.flexBattery))
+        XCTAssertFalse(IQOSDeviceModel.ilumaIOne.supports(.chargeStartVibration))
+
         XCTAssertTrue(IQOSDeviceModel.ilumaI.supports(.flexPuff))
         XCTAssertTrue(IQOSDeviceModel.ilumaIPrime.supports(.flexPuff))
-        XCTAssertTrue(IQOSDeviceModel.ilumaIOne.supports(.autoStart))
-        XCTAssertFalse(IQOSDeviceModel.ilumaIOne.supports(.chargeStartVibration))
+        XCTAssertFalse(IQOSDeviceModel.ilumaOne.supports(.flexPuff))
     }
 }

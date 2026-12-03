@@ -58,22 +58,35 @@ Device → host uses the same shape:
 
 | type | name | shape |
 |------|------|-------|
+| 0 | acknowledgement | no payload; `00 net hdr a_hi crc8` is 5 bytes — the verdict on a write |
 | 1 | scalar | 4 payload bytes |
 | 2 | text | up to 14 ASCII bytes, NUL/space padded |
 | 3 | block | 24 payload bytes |
 | 9 | refusal | `u32 code` in the first 4 payload bytes |
+
+Type 0 is the device answering a write. That frame is the only way to tell an
+accepted setting from a refused one: the GATT write itself completes either way.
 
 A refusal is the device rejecting the command for that register. Codes observed
 on this firmware:
 
 | code | meaning |
 |------|---------|
-| `0x02` | register not readable on this network |
-| `0x03` | register exists but is write-only (or gated behind a selector) |
+| `0x02` | register is not present on this network |
+| `0x0103` | register exists, this selector does not (`C0/0x93` selectors 2…4) |
+| `0x0400` | field exists and is read-only (the `0x89` selector block) |
 
 A refusal is **not** an error in the transport. Treat it as an authoritative
 "this feature does not exist on this device" and surface it as such, rather than
 retrying or retrying-on-another-network.
+
+Observed refusals, so a log line can be recognised without a device at hand:
+
+```
+C9/0x93 any selector          -> 00 08 a7 24 02 00 00 00 <crc>   (0x02)
+C0/0x93 selector 2, 3 or 4    -> 00 C0 e7 24 03 01 00 00 c4      (0x0103)
+C0/0x89 (Find My IQOS)        -> 00 C0 a7 22 02 00 00 00 <crc>   (0x02)
+```
 
 ## Network byte
 
@@ -107,7 +120,8 @@ and `0x91–0xA7` refused with code `0x02` on all three networks.
 | `0x84` | C0 | scalar | u16 hundredths °C, e.g. `1518` → 15.18 °C |
 | `0x86` | C9 | block | lifetime counters (see below) |
 | `0x88` | C9 | text | product code, ASCII, e.g. `42PT` |
-| `0x90` | C0 | scalar | u16, observed `3C 00` → 60; **not** the battery level |
+| `0x90` | C0 | scalar | LED brightness, `0…100`, observed `3C` → 60 % |
+| `0x10` | C0 | scalar | lock flag: `02 FF 00 00` locked, `00 00 00 00` unlocked |
 
 Everything else that answered is unconfirmed: `0x01`, `0x03`, `0x04`, `0x07`,
 `0x08`, `0x0B`, `0x10`, `0x11`, `0x17`, `0x80`, `0x81`, `0x82`, `0x85`, `0x87`.
@@ -116,9 +130,14 @@ its first u16 does equal the lifetime sticks, but offsets 6 and 10 do not hold t
 heating time or the puff count. Reading counters out of `0x85` yields one correct
 number followed by two wrong ones, which is worse than an outright failure.
 
-`0x90` is often assumed to be the battery level. It is not: it read 60 on this
-device while the GATT battery characteristic reported 96 % and 93 % in the same
-session. Battery level comes from GATT only.
+`0x90` is the LED brightness, not the battery level: it accepts `00…64` and
+clamps above 100 (writing `FF` stored `64`), and the two presets the app offers are
+exactly its endpoints. Battery level comes from GATT only — the characteristic
+read `96 %` while this register held 60.
+
+`0x83` is not millivolts either. `C9/0x83` answered `FE 00 C8 00` and `D2/0x83`
+answered `58 09`, neither of which is a 3.7–4.2 V cell voltage; treat voltage as
+unavailable on this firmware rather than decoding it from these registers.
 
 ### Register `0x86` — lifetime counters
 
@@ -145,45 +164,59 @@ Two traps:
 ## Settings: write, then read back
 
 A `withResponse` write completes as soon as the GATT layer hands the frame over.
-It says nothing about whether the device accepted the setting. Every write below
-must be followed by a read of the same register, and a mismatch must be reported
-as a failure — otherwise the UI shows a state the device never took.
+It says nothing about whether the device accepted the setting, and the app has no
+way to know from that alone. Two checks are needed, and both were missing:
+
+1. **Read the verdict.** An accepted write answers with a type 0 frame on the same
+   register; a refused one answers with type 9 and a code. Silence means the
+   device accepted it without comment.
+2. **Read the value back.** The verdict only says the register accepted the write.
+
+### Registers that actually answer on ILUMA i ONE
+
+One-piece models answer on network `0xC0` where a holder-based model answers on
+`0xC9`. Every row below was written, read back and restored on hardware.
 
 | setting | register | read | write |
 |---------|----------|------|-------|
-| Auto Start | C9/`0x93` | `00 C9 07 24 01 00 00 00 22` | `00 C9 47 24 01 <v> 00 00 <crc>` |
-| Pause Mode | C9/`0x93` | `00 C9 07 24 02 00 00 00 18` | `00 C9 47 24 02 <v> 00 00 <crc>` |
-| Smart Gesture | C9/`0x93` | `00 C9 07 24 04 00 00 00 <crc>` | `00 C9 47 24 04 <v> 00 00 <crc>` |
-| FlexPuff | D2/`0x89` | `00 D2 05 22 03 00 00 00 17` | `00 D2 45 22 03 <v> 00 00 <crc>` |
-| FlexBattery mode | C9/`0x94` | `00 C9 00 25 FB` | `00 C9 44 25 <v> 00 00 00 <crc>` |
-| Brightness | C0/`0x8E` | `00 C0 02 23 C3` | `00 C0 46 23 <v> 00 00 00 <crc>` |
-| Vibration | C9/`0x8C` | `00 C9 00 23 E9` | `00 C9 44 23 10 00 <hi> <lo> <crc>` |
-| Lock / unlock | C9/`0x10` | `00 C9 00 04 1C` | see below |
-| Find My IQOS | C0/`0x89` | — | `00 C0 45 22 01 1E 00 00 C3` |
+| Brightness | C0/`0x90` | `00 C0 00 24 FC` | `00 C0 44 24 64 00 00 00 34` (100 %) |
+|  |  |  | `00 C0 44 24 1E 00 00 00 9A` (30 %) |
+| Auto Start | C0/`0x93` sel 1 | `00 C0 07 24 01 00 00 00 22` | `00 C0 47 24 01 <v> 00 00 <crc>` |
+| FlexPuff | D2/`0x89` sel 3 | `00 D2 05 22 03 00 00 00 17` | `00 D2 45 22 03 <v> 00 00 <crc>` |
+| Lock / unlock | C0/`0x10` | `00 C0 00 04 1C` | `00 C0 44 04 02 FF 00 00 5A` / `00 C0 44 04 00 00 00 00 5D` |
 
-Locking is a three-command sequence; a single write is ignored:
+Auto Start reads back as `01 <v> 00 00`; FlexPuff as `03 <v> 00 00`, mirrored on
+`C9/0x89`, which is readable but only writable through `D2`.
 
-```
-00 C9 44 04 02 FF 00 00 5A     lock:  set the flag
-00 C9 00 04 1C                 read it back
-00 C0 01 00 15                 confirm
-```
+Locking differs from the crate's three-command sequence: the flag commits when the
+register is **read back**, so write + read is the operation. The crate's third
+command (`C0/0x01`) answers type 2 on this device and is not needed.
 
-Unlock sends `00 C9 44 04 00 00 00 00 5D` first, then the same two.
+Brightness is written on the same network it is read from. The crate's brightness
+sequence writes the level to `C9/0x90` first and `C0/0x90`… `C9/0x90` is refused
+here, so a copy of that sequence only ever reaches half the device.
 
 ### Availability on this firmware
 
-Verified refusals on `ILUMA i ONE` / v145.4.3:
+Verified on `ILUMA i ONE` / v145.4.3 by writing, reading back and restoring:
 
 | setting | result |
 |---------|--------|
-| Brightness `C0/0x8E` | refusal `0x02` — feature is not exposed |
-| FlexPuff `D2/0x89` | refusal `0x03` — write-only on this model |
-| Charge-start vibration `C9/0x13` | not applicable (no holder in the one-piece form factor) |
+| Brightness C0/`0x90` | works, `0…100`, clamps at 100 |
+| Auto Start C0/`0x93` sel 1 | works |
+| FlexPuff D2/`0x89` sel 3 | works — despite the crate's model table marking it unsupported for this model |
+| Lock C0/`0x10` | works |
+| Smart Gesture `0xC9/0x93` sel 4 | refused `0x02`; `C0/0x93` sel 4 refused `0x0103` |
+| Pause Mode `C0/0x93` sel 2 | refused `0x0103` |
+| FlexBattery `0xC9/0x94` | refused `0x02` |
+| Vibration `0xC9/0x8C`, `0xC9/0x13` | refused `0x02` |
+| Find My IQOS C0/`0x89` | refused `0x02` |
+| Telemetry `C9/0x02`, `0xC0/0x02` | refused `0x02`; use the `0x86` counters instead |
 
-Capability gating therefore cannot live in one static table keyed on the model
-name. A model may answer, refuse, or refuse-with-a-different-code, and the
-authoritative answer is the reply the device actually sends.
+Capability gating cannot live in one static table keyed on the model name, and it
+cannot be copied from the crate either: this device supports FlexPuff, which the
+crate marks unsupported, and refuses brightness and Smart Gesture, which it marks
+supported. The authoritative answer is the reply the device sends.
 
 ## Pitfalls in the `iqos` crate v1.1.1
 
@@ -204,6 +237,13 @@ The FlexPuff one is the clearest tell: the disable constant is byte-identical to
 the enable constant, including the payload byte it is supposed to change.
 
 Build frames by computing CRC-8, never by pasting constants.
+
+A second, quieter trap: the crate addresses the settings block on `0xC9` without
+asking the model. On a one-piece device that network refuses every one of those
+registers (`0x02`), so a faithful port of its sequences looks correct, sends valid
+frames, and changes nothing. `iqos autostart`, `iqos brightness` and `iqos
+vibration` all fail against this device for exactly that reason. The same byte
+sequences on `0xC0` work.
 
 ## Transport rules
 

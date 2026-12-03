@@ -1372,73 +1372,85 @@ private struct ControlPanelView: View {
             }
 
             VStack(spacing: 10) {
-                ToggleRow(
-                    title: "FlexPuff",
-                    subtitle: "ILUMA i / i PRIME",
-                    icon: "wind",
-                    isOn: $viewModel.flexPuffEnabled,
-                    isEnabled: viewModel.supports(.flexPuff),
-                    isBusy: viewModel.isBusy
-                ) { value in
-                    viewModel.setFlexPuff(value)
+                if viewModel.supports(.flexPuff) {
+                    ToggleRow(
+                        title: "FlexPuff",
+                        subtitle: "Extra puffs from FlexPuff sticks",
+                        icon: "wind",
+                        isOn: $viewModel.flexPuffEnabled,
+                        isEnabled: !viewModel.isBusy,
+                        isBusy: viewModel.isBusy
+                    ) { value in
+                        viewModel.setFlexPuff(value)
+                    }
                 }
 
-                ToggleRow(
-                    title: "Pause Mode",
-                    subtitle: viewModel.flexBatteryMode == .eco ? "Eco battery mode" : "Performance battery mode",
-                    icon: "pause.circle",
-                    isOn: $viewModel.pauseModeEnabled,
-                    isEnabled: viewModel.supports(.flexBattery),
-                    isBusy: viewModel.isBusy
-                ) { _ in
-                    viewModel.setFlexBatterySettings()
+                if viewModel.supports(.flexBattery) {
+                    ToggleRow(
+                        title: "Pause Mode",
+                        subtitle: viewModel.flexBatteryMode == .eco ? "Eco battery mode" : "Performance battery mode",
+                        icon: "pause.circle",
+                        isOn: $viewModel.pauseModeEnabled,
+                        isEnabled: !viewModel.isBusy,
+                        isBusy: viewModel.isBusy
+                    ) { _ in
+                        viewModel.setFlexBatterySettings()
+                    }
                 }
 
-                ToggleRow(
-                    title: "Auto Start",
-                    subtitle: "Start automatically when inserted",
-                    icon: "bolt.fill",
-                    isOn: $viewModel.autoStartEnabled,
-                    isEnabled: viewModel.supports(.autoStart),
-                    isBusy: viewModel.isBusy
-                ) { value in
-                    viewModel.setAutoStart(value)
+                if viewModel.supports(.autoStart) {
+                    ToggleRow(
+                        title: "Auto Start",
+                        subtitle: "Start automatically when inserted",
+                        icon: "bolt.fill",
+                        isOn: $viewModel.autoStartEnabled,
+                        isEnabled: !viewModel.isBusy,
+                        isBusy: viewModel.isBusy
+                    ) { value in
+                        viewModel.setAutoStart(value)
+                    }
                 }
 
-                ToggleRow(
-                    title: "Smart Gesture",
-                    subtitle: "Enable gesture control on supported devices",
-                    icon: "hand.tap",
-                    isOn: $viewModel.smartGestureEnabled,
-                    isEnabled: viewModel.supports(.smartGesture),
-                    isBusy: viewModel.isBusy
-                ) { value in
-                    viewModel.setSmartGesture(value)
+                if viewModel.supports(.smartGesture) {
+                    ToggleRow(
+                        title: "Smart Gesture",
+                        subtitle: "Enable gesture control on supported devices",
+                        icon: "hand.tap",
+                        isOn: $viewModel.smartGestureEnabled,
+                        isEnabled: !viewModel.isBusy,
+                        isBusy: viewModel.isBusy
+                    ) { value in
+                        viewModel.setSmartGesture(value)
+                    }
                 }
             }
 
-            ControlSectionHeader(title: "Battery Mode", subtitle: "Switch between performance and longer battery life")
-            HStack(spacing: 10) {
-                BatteryModeButton(
-                    title: "Performance",
-                    icon: "bolt.circle.fill",
-                    tint: .indigo,
-                    isSelected: viewModel.flexBatteryMode == .performance
-                ) {
-                    viewModel.setBatteryMode(.performance)
+            if viewModel.supports(.flexBattery) {
+                ControlSectionHeader(title: "Battery Mode", subtitle: "Switch between performance and longer battery life")
+                HStack(spacing: 10) {
+                    BatteryModeButton(
+                        title: "Performance",
+                        icon: "bolt.circle.fill",
+                        tint: .indigo,
+                        isSelected: viewModel.flexBatteryMode == .performance
+                    ) {
+                        viewModel.setBatteryMode(.performance)
+                    }
+                    BatteryModeButton(
+                        title: "Eco",
+                        icon: "leaf.circle.fill",
+                        tint: .green,
+                        isSelected: viewModel.flexBatteryMode == .eco
+                    ) {
+                        viewModel.setBatteryMode(.eco)
+                    }
                 }
-                BatteryModeButton(
-                    title: "Eco",
-                    icon: "leaf.circle.fill",
-                    tint: .green,
-                    isSelected: viewModel.flexBatteryMode == .eco
-                ) {
-                    viewModel.setBatteryMode(.eco)
-                }
+                .disabled(viewModel.isBusy)
             }
-            .disabled(!viewModel.supports(.flexBattery) || viewModel.isBusy)
 
-            VibrationPanelView(viewModel: viewModel)
+            if viewModel.supports(.vibration) {
+                VibrationPanelView(viewModel: viewModel)
+            }
 
             HStack(spacing: 10) {
                 ActionButton(title: "Lock", icon: "lock.fill", tint: .red) {
@@ -1450,10 +1462,12 @@ private struct ControlPanelView: View {
             }
             .disabled(!viewModel.supports(.deviceLock) || viewModel.isBusy)
 
-            ActionButton(title: "Find", icon: "location.fill", tint: .orange, minHeight: 54) {
-                viewModel.pulseFindMyIQOS()
+            if viewModel.supports(.findMyIQOS) {
+                ActionButton(title: "Find", icon: "location.fill", tint: .orange, minHeight: 54) {
+                    viewModel.pulseFindMyIQOS()
+                }
+                .disabled(viewModel.connectedDevice == nil || viewModel.isBusy)
             }
-            .disabled(viewModel.connectedDevice == nil || viewModel.isBusy)
         }
         .panelStyle()
     }

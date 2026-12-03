@@ -33,6 +33,7 @@
 "Debug Mode" = "Debug Mode";
 "Eco" = "Eco";
 "Eco battery mode" = "Eco battery mode";
+"Extra puffs from FlexPuff sticks" = "Extra puffs from FlexPuff sticks";
 "Find" = "Find";
 "Find device command sent" = "Find device command sent";
 "Firmware" = "Firmware";
@@ -41,7 +42,6 @@
 "High" = "High";
 "Home" = "Home";
 "IQ Tool" = "IQ Tool";
-"ILUMA i / i PRIME" = "ILUMA i / i PRIME";
 "Light" = "Light";
 "Lock" = "Lock";
 "Low" = "Low";
