@@ -188,6 +188,12 @@ One-piece models answer on network `0xC0` where a holder-based model answers on
 Auto Start reads back as `01 <v> 00 00`; FlexPuff as `03 <v> 00 00`, mirrored on
 `C9/0x89`, which is readable but only writable through `D2`.
 
+The `0x89` selector block holds five fields on both `C9` and `D2`. Selector 3 is
+FlexPuff and selector 5 is writable; selectors 2 and 4 answer `0x0400` (read-only)
+and read `01`. Selector 1 accepts writes but does not survive a disconnect — it
+reads back `00` on the next connection regardless of what was written, so it is a
+transient flag, not a setting, and the app does not touch it.
+
 Locking differs from the crate's three-command sequence: the flag commits when the
 register is **read back**, so write + read is the operation. The crate's third
 command (`C0/0x01`) answers type 2 on this device and is not needed.
