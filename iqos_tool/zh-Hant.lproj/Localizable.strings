@@ -1,8 +1,8 @@
 "%.0f min" = "%.0f 分鐘";
 "%.1f h" = "%.1f 小時";
 "%.1f sticks" = "%.1f 根";
-"%.1f sticks a day" = "每天 %@ 支";
-"%.1f sticks a day on average" = "平均每天 %@ 支";
+"%.1f sticks a day" = "每天 %.1f 支";
+"%.1f sticks a day on average" = "平均每天 %.1f 支";
 "%.2f packs" = "%.2f 包";
 "%@ · %d sticks" = "%@ · %d 根";
 "%@ – %@" = "%@ – %@";
@@ -17,7 +17,7 @@
 "%lld reads · by the time they happened" = "%lld 次讀取 · 依實際讀取時間";
 "%lld sticks" = "%lld 支";
 "%lld sticks · %lld puffs" = "%lld 支 · %lld 口";
-", %lld %@ than last period." = "，比上一段%@ %@ 支。";
+", %lld %@ than last period." = "，比上一段 %lld %@ 支。";
 ", the same as last period." = "，和上一段相同。";
 "390 pt wide, exactly a phone screen" = "寬 390 pt，正好是手機螢幕寬度";
 "A backup holds the recorded usage, the paired devices and the settings. Importing supports merging into what is already here, or replacing it." = "備份包含已記錄的使用量、已配對裝置與設定。匯入時可以選擇合併到現有資料，或直接取代。";

@@ -15,6 +15,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.2.1",
+          "buildVersion": "12",
+          "date": "2026-12-04",
+          "localizedDescription": "Fixes a crash on opening Statistics or Report in Chinese: two translated strings used the wrong format specifier, which traps when the number is filled in. Adds a test that compares every translation's format specifiers against its key.",
+          "downloadURL": "https://github.com/jonas7414/iqos_tool_ios_app/releases/download/v2.2.1/iqos_tool-v2.2.1.ipa",
+          "size": 2875617,
+          "minOSVersion": "26.4"
+        },
+        {
           "version": "2.2.0",
           "buildVersion": "11",
           "date": "2026-12-04",
@@ -90,6 +99,13 @@
     }
   ],
   "news": [
+    {
+      "title": "IQ Tool 2.2.1",
+      "identifier": "iq-tool-2.2.1",
+      "caption": "Crash fix for the new statistics and report screens.",
+      "date": "2026-12-04",
+      "tintColor": "0A84FF"
+    },
     {
       "title": "IQ Tool 2.2.0",
       "identifier": "iq-tool-2.2.0",

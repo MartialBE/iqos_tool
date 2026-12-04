@@ -1,8 +1,8 @@
 "%.0f min" = "%.0f 分钟";
 "%.1f h" = "%.1f 小时";
 "%.1f sticks" = "%.1f 支";
-"%.1f sticks a day" = "每天 %@ 支";
-"%.1f sticks a day on average" = "平均每天 %@ 支";
+"%.1f sticks a day" = "每天 %.1f 支";
+"%.1f sticks a day on average" = "平均每天 %.1f 支";
 "%.2f packs" = "%.2f 包";
 "%@ · %d sticks" = "%@ · %d 支";
 "%@ – %@" = "%@ – %@";
@@ -17,7 +17,7 @@
 "%lld reads · by the time they happened" = "%lld 次读取 · 依实际读取时间";
 "%lld sticks" = "%lld 支";
 "%lld sticks · %lld puffs" = "%lld 支 · %lld 口";
-", %lld %@ than last period." = "，比上一段%@ %@ 支。";
+", %lld %@ than last period." = "，比上一段 %lld %@ 支。";
 ", the same as last period." = "，和上一段相同。";
 /* Simplified Chinese (zh-Hans) */
 "390 pt wide, exactly a phone screen" = "宽 390 pt，正好是手机屏幕宽度";
