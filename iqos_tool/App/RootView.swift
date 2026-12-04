@@ -21,7 +21,7 @@ struct AppShell: View {
             case .pending:
                 ComplianceGateView { status in
                     ComplianceGateStore.status = status
-                    withAnimation(.smooth) { complianceStatus = status }
+                    withAnimation(Motion.settle) { complianceStatus = status }
                 }
             }
         }
