@@ -454,21 +454,12 @@ struct DeviceDetailView: View {
                                     .foregroundStyle(.tertiary)
                                 Text(entry.message)
                                     .font(.caption)
-                                    .foregroundStyle(color(for: entry.kind))
+                                    .foregroundStyle(entry.kind.tint)
                             }
                         }
                     }
                 }
             }
-        }
-    }
-
-    private func color(for kind: DeviceManager.LogEntry.Kind) -> Color {
-        switch kind {
-        case .info: return .secondary
-        case .success: return .green
-        case .warning: return .orange
-        case .failure: return .red
         }
     }
 }

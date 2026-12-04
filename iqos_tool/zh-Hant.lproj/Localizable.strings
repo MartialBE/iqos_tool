@@ -90,6 +90,7 @@
 "Choose when the device vibrates" = "選擇裝置震動提醒時機";
 "Clear Debug Log" = "清除偵錯紀錄";
 "Clear log" = "清除紀錄";
+"Clear the log?" = "清除紀錄？";
 "Close" = "關閉";
 "Collect logs for troubleshooting and export a debug ZIP" = "收集疑難排解紀錄並匯出 Debug ZIP";
 "Collect logs when troubleshooting" = "疑難排解時收集紀錄";
@@ -200,7 +201,7 @@
 "Locked" = "已鎖定";
 "Locked for %lld minutes after each stick" = "每支後鎖定 %lld 分鐘";
 "Locking device" = "正在鎖定裝置";
-"Log (newest first)" = "紀錄（最新在上）";
+"Log" = "紀錄";
 "Low" = "低";
 "Manual Stop" = "手動停止";
 "Menu" = "選單";
@@ -227,6 +228,7 @@
 "No device paired yet" = "尚未配對裝置";
 "No device paired yet." = "尚未配對裝置。";
 "No devices to show." = "沒有可顯示的裝置。";
+"No entries." = "暫無記錄。";
 "No lifetime counters yet. They appear after the first successful read." = "尚無終身計數，第一次成功讀取後就會出現。";
 "No lifetime counters yet. They arrive with the first successful read." = "尚無終身計數器，第一次成功讀取後就會出現。";
 "No new usage was observed in this range." = "此區間沒有觀察到新的使用。";
@@ -280,6 +282,7 @@
 "Pick" = "選擇";
 "Pick one or more. Selecting none means all of them. Each bar is split by device colour." = "選一台或多台；不選任何一台等於全部。圖表的每根柱子會用不同顏色分段顯示各台裝置。";
 "Please read for %d more seconds" = "請閱讀，%d 秒後才能繼續";
+"Preparing…" = "正在準備…";
 "Press and drag across the chart to read a bar; the numbers stay below after you let go." = "按住並拖動圖表可讀取某一根柱子；手指放開後數字會留在下方。";
 "Previous Month" = "上一個月";
 "Previous" = "上一段";

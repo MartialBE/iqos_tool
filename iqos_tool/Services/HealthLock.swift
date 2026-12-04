@@ -46,6 +46,19 @@ enum HealthLockPolicy {
         let remaining = max(Int(deadline.timeIntervalSince(now)), 0)
         return String(format: "%d:%02d", remaining / 60, remaining % 60)
     }
+
+    /// What a typed lock length means.
+    ///
+    /// The minutes are typed into a number pad, which can hand back nothing at all (the
+    /// field was cleared), something unreadable, or a number past what the device will
+    /// accept. Empty or unreadable keeps the length that was set; anything else lands
+    /// inside the bounds, and a number too long for an `Int` is certainly past them.
+    static func minutes(fromText text: String, current: Int, maximum: Int) -> Int {
+        let digits = text.filter(\.isNumber)
+        guard !digits.isEmpty else { return current }
+        guard let typed = Int(digits) else { return maximum }
+        return min(max(typed, 1), max(maximum, 1))
+    }
 }
 
 /// Persists the lock windows, so a suspended app resumes knowing what it owes the

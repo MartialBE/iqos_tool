@@ -483,6 +483,31 @@ extension Color {
     }
 }
 
+
+/// How a log line's kind reads: one tint and one symbol, in one place.
+///
+/// The device card and the log screen draw the same four kinds, and two copies of this
+/// switch would drift apart the first time a colour was adjusted.
+extension DeviceManager.LogEntry.Kind {
+    var tint: Color {
+        switch self {
+        case .info: return .secondary
+        case .success: return .green
+        case .warning: return .orange
+        case .failure: return .red
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .info: return "info.circle"
+        case .success: return "checkmark.circle"
+        case .warning: return "exclamationmark.triangle"
+        case .failure: return "xmark.octagon"
+        }
+    }
+}
+
 #if canImport(UIKit)
 import UIKit
 

@@ -91,6 +91,7 @@
 "Choose when the device vibrates" = "选择设备振动时机";
 "Clear Debug Log" = "清空 Debug 日志";
 "Clear log" = "清除日志";
+"Clear the log?" = "清除日志？";
 "Close" = "关闭";
 "Collect logs for troubleshooting and export a debug ZIP" = "收集排障日志并导出 Debug ZIP";
 "Collect logs when troubleshooting" = "排障时收集日志";
@@ -201,7 +202,7 @@
 "Locked" = "已锁定";
 "Locked for %lld minutes after each stick" = "每支后锁定 %lld 分钟";
 "Locking device" = "正在锁定设备";
-"Log (newest first)" = "日志（最新在上）";
+"Log" = "日志";
 "Low" = "低";
 "Manual Stop" = "手动停止";
 "Menu" = "菜单";
@@ -228,6 +229,7 @@
 "No device paired yet" = "尚未配对设备";
 "No device paired yet." = "尚未配对设备。";
 "No devices to show." = "没有可显示的装置。";
+"No entries." = "暂无记录。";
 "No lifetime counters yet. They appear after the first successful read." = "尚无终身计数，第一次成功读取后就会出现。";
 "No lifetime counters yet. They arrive with the first successful read." = "尚无终身计数器，第一次成功读取后就会出现。";
 "No new usage was observed in this range." = "此区间没有观察到新的使用。";
@@ -281,6 +283,7 @@
 "Pick" = "选择";
 "Pick one or more. Selecting none means all of them. Each bar is split by device colour." = "选一台或多台；不选任何一台等于全部。图表的每根柱子会用不同颜色分段显示各台装置。";
 "Please read for %d more seconds" = "请再阅读 %d 秒";
+"Preparing…" = "正在准备…";
 "Press and drag across the chart to read a bar; the numbers stay below after you let go." = "按住并拖动图表可读取某一根柱子；手指放开后数字会留在下方。";
 "Previous Month" = "上个月";
 "Previous" = "上一段";

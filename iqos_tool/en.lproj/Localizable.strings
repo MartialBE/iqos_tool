@@ -90,6 +90,7 @@
 "Choose when the device vibrates" = "Choose when the device vibrates";
 "Clear Debug Log" = "Clear Debug Log";
 "Clear log" = "Clear log";
+"Clear the log?" = "Clear the log?";
 "Close" = "Close";
 "Collect logs for troubleshooting and export a debug ZIP" = "Collect logs for troubleshooting and export a debug ZIP";
 "Collect logs when troubleshooting" = "Collect logs when troubleshooting";
@@ -200,7 +201,7 @@
 "Locked" = "Locked";
 "Locked for %lld minutes after each stick" = "Locked for %lld minutes after each stick";
 "Locking device" = "Locking device";
-"Log (newest first)" = "Log (newest first)";
+"Log" = "Log";
 "Low" = "Low";
 "Manual Stop" = "Manual Stop";
 "Menu" = "Menu";
@@ -227,6 +228,7 @@
 "No device paired yet" = "No device paired yet";
 "No device paired yet." = "No device paired yet.";
 "No devices to show." = "No devices to show.";
+"No entries." = "No entries.";
 "No lifetime counters yet. They appear after the first successful read." = "No lifetime counters yet. They appear after the first successful read.";
 "No lifetime counters yet. They arrive with the first successful read." = "No lifetime counters yet. They arrive with the first successful read.";
 "No new usage was observed in this range." = "No new usage was observed in this range.";
@@ -280,6 +282,7 @@
 "Pick" = "Pick";
 "Pick one or more. Selecting none means all of them. Each bar is split by device colour." = "Pick one or more. Selecting none means all of them. Each bar is split by device colour.";
 "Please read for %d more seconds" = "Please read for %d more seconds";
+"Preparing…" = "Preparing…";
 "Press and drag across the chart to read a bar; the numbers stay below after you let go." = "Press and drag across the chart to read a bar; the numbers stay below after you let go.";
 "Previous Month" = "Previous Month";
 "Previous" = "Previous";

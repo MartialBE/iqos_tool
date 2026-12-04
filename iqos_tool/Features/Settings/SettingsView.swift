@@ -16,10 +16,10 @@ struct SettingsView: View {
     @State private var isShowingBackfill = false
     @State private var renameTargetID: String?
     @State private var renameText = ""
-    @State private var diagnosticsURL: URL?
-    @State private var isSharingDiagnostics = false
-    @State private var backupURL: URL?
-    @State private var isSharingBackup = false
+    @State private var share: PreparedShare?
+    @State private var isPreparingDiagnostics = false
+    @State private var isPreparingBackup = false
+    @State private var lockMinutesText = ""
     @State private var isImportingBackup = false
     @State private var pendingImportInfo: PendingImport?
     @State private var importMessage: String?
@@ -32,9 +32,22 @@ struct SettingsView: View {
         let fileName: String
     }
 
+    /// A file that is written and ready for the share sheet.
+    private struct PreparedShare: Identifiable {
+        let id = UUID()
+        let url: URL
+    }
+
+    /// What a failed write hands back: a sentence, because that is what the log and the
+    /// user get out of it either way.
+    private struct WriteFailure: Error {
+        let reason: String
+    }
+
     /// The price field used to keep the keyboard up over the rest of the screen with
     /// no way to put it away.
     @FocusState private var isPriceFocused: Bool
+    @FocusState private var isLockFieldFocused: Bool
     @State private var priceConfirmation: SaveConfirmation?
 
     var body: some View {
@@ -56,10 +69,13 @@ struct SettingsView: View {
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Settings")
             .toolbar {
-                if isPriceFocused {
+                if isPriceFocused || isLockFieldFocused {
                     ToolbarItemGroup(placement: .keyboard) {
                         Spacer()
-                        Button("Done") { isPriceFocused = false }
+                        Button("Done") {
+                            isPriceFocused = false
+                            isLockFieldFocused = false
+                        }
                     }
                 }
             }
@@ -76,6 +92,7 @@ struct SettingsView: View {
                 packPriceText = manager.settings.packPrice > 0
                     ? String(format: "%.0f", manager.settings.packPrice)
                     : ""
+                lockMinutesText = String(manager.settings.healthLockMinutes)
             }
             .alert("Name this device", isPresented: renameRequested) {
                 TextField("Name", text: $renameText)
@@ -86,15 +103,8 @@ struct SettingsView: View {
             } message: {
                 Text("Two devices of the same model look alike; the name is yours to choose.")
             }
-            .sheet(isPresented: $isSharingDiagnostics) {
-                if let diagnosticsURL {
-                    ShareSheet(items: [diagnosticsURL])
-                }
-            }
-            .sheet(isPresented: $isSharingBackup) {
-                if let backupURL {
-                    ShareSheet(items: [backupURL])
-                }
+            .sheet(item: $share) { prepared in
+                ShareSheet(items: [prepared.url])
             }
             .fileImporter(
                 isPresented: $isImportingBackup,
@@ -198,16 +208,46 @@ struct SettingsView: View {
         }
     }
 
-    /// Write the report next to the app's temporary files and hand it to the sheet.
-    private func exportDiagnostics() {
-        let name = "iqos-diagnostics-\(Date().formatted(.iso8601.year().month().day())).txt"
+    /// Write a payload next to the app's temporary files, off the main actor, and hand
+    /// the URL back.
+    private func prepareShare(_ data: Data, named name: String) async -> Result<URL, WriteFailure> {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
-        do {
-            try manager.exportDiagnostics().write(to: url, atomically: true, encoding: .utf8)
-            diagnosticsURL = url
-            isSharingDiagnostics = true
-        } catch {
-            manager.log(.failure, "Could not write diagnostics: \(error)", deviceID: nil)
+        return await Task.detached(priority: .userInitiated) {
+            do {
+                try data.write(to: url, options: .atomic)
+                return .success(url)
+            } catch {
+                return .failure(WriteFailure(reason: error.localizedDescription))
+            }
+        }.value
+    }
+
+    /// The button's place, while the app is working.
+    private var preparingRow: some View {
+        LabeledContent("Preparing…") {
+            ProgressView()
+        }
+    }
+
+    /// The report used to be built, written and handed to the sheet in one uninterrupted
+    /// stretch of the main actor: with a full log the tap did nothing visible until the
+    /// file existed, and the sheet then opened onto a white frame while iOS prepared its
+    /// preview. Now the row says it is working, the write happens off the main actor, and
+    /// the sheet is only asked for once the file is on disk.
+    private func exportDiagnostics() {
+        guard !isPreparingDiagnostics else { return }
+        isPreparingDiagnostics = true
+        Task {
+            await Task.yield()
+            let name = "iqos-diagnostics-\(Date().formatted(.iso8601.year().month().day())).txt"
+            let result = await prepareShare(Data(manager.exportDiagnostics().utf8), named: name)
+            isPreparingDiagnostics = false
+            switch result {
+            case let .success(url):
+                share = PreparedShare(url: url)
+            case let .failure(failure):
+                manager.log(.failure, "Could not write diagnostics: \(failure.reason)", deviceID: nil)
+            }
         }
     }
 
@@ -230,19 +270,18 @@ struct SettingsView: View {
 
             if manager.settings.healthLockEnabled {
                 notificationRow
-                Stepper(
-                    value: Binding(
-                        get: { manager.settings.healthLockMinutes },
-                        set: { minutes in
-                            manager.settings.healthLockMinutes = minutes
-                            manager.log(.success, "Health lock set to \(minutes)m", deviceID: nil)
-                        }
-                    ),
-                    in: 1...manager.settings.healthLockMaximumMinutes
-                ) {
-                    LabeledContent("Lock for") {
-                        Text("\(manager.settings.healthLockMinutes) min")
+                LabeledContent("Lock for") {
+                    HStack(spacing: 6) {
+                        TextField("", text: $lockMinutesText)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
                             .monospacedDigit()
+                            .focused($isLockFieldFocused)
+                            .onChange(of: isLockFieldFocused) { _, focused in
+                                if !focused { commitLockMinutes() }
+                            }
+                        Text("min")
+                            .foregroundStyle(.secondary)
                     }
                 }
             }
@@ -252,6 +291,21 @@ struct SettingsView: View {
             Text("The lock is applied the moment a new stick is counted. The app can only unlock the device while it can reach it, so the maximum stays at \(manager.settings.healthLockMaximumMinutes) minutes and the app reminds you when a lock is still on.")
         }
     .listRowBackground(Rectangle().fill(.regularMaterial))
+    }
+
+    /// A number pad has no return key, so the value lands when the field loses focus or
+    /// when the keyboard's Done goes. What the typed number means is the policy's call:
+    /// the field is rewritten so it never shows a length the app did not take.
+    private func commitLockMinutes() {
+        let minutes = HealthLockPolicy.minutes(
+            fromText: lockMinutesText,
+            current: manager.settings.healthLockMinutes,
+            maximum: manager.settings.healthLockMaximumMinutes
+        )
+        lockMinutesText = String(minutes)
+        guard minutes != manager.settings.healthLockMinutes else { return }
+        manager.settings.healthLockMinutes = minutes
+        manager.log(.success, "Health lock set to \(minutes)m", deviceID: nil)
     }
 
     /// Whether the lock can actually reach the user when it lifts.
@@ -374,8 +428,13 @@ struct SettingsView: View {
             Button {
                 exportBackup()
             } label: {
-                Text("Export backup")
+                if isPreparingBackup {
+                    preparingRow
+                } else {
+                    Text("Export backup")
+                }
             }
+            .disabled(isPreparingBackup)
             Button {
                 isImportingBackup = true
             } label: {
@@ -393,15 +452,22 @@ struct SettingsView: View {
     .listRowBackground(Rectangle().fill(.regularMaterial))
     }
 
+    /// The same shape as the diagnostics export, for the same reason: a backup of a long
+    /// ledger is a large encode, and the sheet should not be the first thing that happens.
     private func exportBackup() {
-        let name = "iqos-backup-\(Date().formatted(.iso8601.year().month().day())).json"
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
-        do {
-            try manager.makeBackupData().write(to: url, options: .atomic)
-            backupURL = url
-            isSharingBackup = true
-        } catch {
-            manager.log(.failure, "Could not write the backup: \(error)", deviceID: nil)
+        guard !isPreparingBackup else { return }
+        isPreparingBackup = true
+        Task {
+            await Task.yield()
+            let name = "iqos-backup-\(Date().formatted(.iso8601.year().month().day())).json"
+            let result = await prepareShare(manager.makeBackupData(), named: name)
+            isPreparingBackup = false
+            switch result {
+            case let .success(url):
+                share = PreparedShare(url: url)
+            case let .failure(failure):
+                manager.log(.failure, "Could not write the backup: \(failure.reason)", deviceID: nil)
+            }
         }
     }
 
@@ -496,8 +562,13 @@ struct SettingsView: View {
             Button {
                 exportDiagnostics()
             } label: {
-                Text("Export diagnostics")
+                if isPreparingDiagnostics {
+                    preparingRow
+                } else {
+                    Text("Export diagnostics")
+                }
             }
+            .disabled(isPreparingDiagnostics)
             LabeledContent("Background modes") {
                 Text(verbatim: "bluetooth-central")
             }
@@ -508,32 +579,12 @@ struct SettingsView: View {
                     Text("Retry now")
                 }
             }
-            if !manager.log.isEmpty {
-                DisclosureGroup("Log (newest first)") {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(manager.log.prefix(200)) { entry in
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Text(entry.date.formatted(date: .omitted, time: .standard))
-                                    .font(.caption2.monospacedDigit())
-                                    .foregroundStyle(.tertiary)
-                                Text(entry.message)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
-                Button(role: .destructive) {
-                    manager.clearLog()
-                } label: {
-                    Text("Clear log")
-                }
+            NavigationLink("Log") {
+                AppLogView()
             }
+            .badge(manager.log.count)
         } header: {
             Text("Diagnostics")
-        } footer: {
-            Text("What the app can and cannot do here. The log is the raw record the app keeps; it survives a relaunch.")
         }
     .listRowBackground(Rectangle().fill(.regularMaterial))
     }
