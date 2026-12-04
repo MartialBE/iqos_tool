@@ -8,6 +8,13 @@ import SwiftUI
 /// the eye, one sentence that says what it means, then a small grid of the facts
 /// worth repeating, a strip of the days, and two ratio bars that show a shape
 /// instead of a number.
+///
+/// Sizes here are fixed rather than Dynamic Type: this is an image, and an image that
+/// reflowed with the reader's text size would be a different picture for every reader.
+/// Everything in the app around it does scale.
+///
+/// Colour is restrained on purpose. Six tinted fact tiles in six hues left nothing to
+/// look at first; the icon carries the hue and the number stays in the text colour.
 struct ReportCardView: View {
     let range: StatsRange
     let totals: UsageTotals
@@ -37,6 +44,7 @@ struct ReportCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             header
+            Divider()
             hero
             factGrid
             dayStrip
@@ -52,7 +60,6 @@ struct ReportCardView: View {
         // overflowed by 16 pt on each side and ate the page margins.
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(background)
-        .clipShape(.rect(cornerRadius: 28))
     }
 
     // MARK: - Header
@@ -88,18 +95,15 @@ struct ReportCardView: View {
 
     private var hero: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("🚬")
-                .font(.system(size: 26))
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("\(totals.sticks)")
-                    .font(.system(size: 88, weight: .black, design: .rounded))
+                    .font(.system(size: 84, weight: .black, design: .rounded))
                     .monospacedDigit()
                     .tracking(-3)
                 Text("sticks")
-                    .font(.system(size: 20, weight: .bold))
+                    .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(.secondary)
             }
-            .padding(.top, -6)
             Text(periodPhrase)
                 .font(.footnote.weight(.medium))
                 .foregroundStyle(.secondary)
@@ -131,33 +135,33 @@ struct ReportCardView: View {
     private var factGrid: some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
             fact(
-                "🔥", "Busiest day",
-                insights.bestDay.map { "\($0.sticks) sticks" } ?? "–",
+                "calendar", "Busiest day",
+                insights.bestDay.map { String(format: String(localized: "%d sticks"), $0.sticks) } ?? "–",
                 insights.bestDay.map { weekdayName($0.dayIdentifier) } ?? String(localized: "no data"),
                 .orange
             )
             fact(
-                "🕐", "Most often at",
+                "clock", "Most often at",
                 insights.busiestHour.map { String(format: "%02d:00", $0) } ?? "–",
                 insights.busiestHour.map { partOfDay($0) } ?? String(localized: "no data"),
                 .purple
             )
-            fact("⏱", "Smoking time", String(format: "%.1f h", totals.heatingHours), perStickPhrase, .blue)
+            fact("timer", "Smoking time", String(format: String(localized: "%.1f h"), totals.heatingHours), perStickPhrase, .blue)
             fact(
-                "💰", "Spend",
+                "banknote", "Spend",
                 totals.isPriced ? MoneyFormat.compact(totals.spend) : "–",
                 perDaySpend,
                 .green
             )
             fact(
-                "📦", "Packs per day",
+                "shippingbox", "Packs per day",
                 insights.packsPerDay.map { String(format: "%.2f", $0) } ?? "–",
                 String(localized: "at this pace"),
                 .pink
             )
             fact(
-                "⏳", "Between sticks",
-                insights.averageSpacingHours.map { String(format: "%.1f h", $0) } ?? "–",
+                "hourglass", "Between sticks",
+                insights.averageSpacingHours.map { String(format: String(localized: "%.1f h"), $0) } ?? "–",
                 String(localized: "roughly"),
                 .teal
             )
@@ -175,30 +179,32 @@ struct ReportCardView: View {
     }
 
     private func fact(
-        _ emoji: String,
+        _ systemImage: String,
         _ title: LocalizedStringKey,
         _ value: String,
         _ note: String,
         _ accent: Color
     ) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 5) {
-                Text(emoji).font(.system(size: 13))
+                Image(systemName: systemImage)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(accent)
                 Text(title)
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
             Text(value)
-                .font(.system(size: 17, weight: .bold, design: .rounded))
-                .foregroundStyle(accent)
+                .font(.system(size: 18, weight: .bold, design: .rounded))
+                .foregroundStyle(.primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             if !note.isEmpty, value != "–" {
                 Text(note)
                     .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
@@ -206,7 +212,7 @@ struct ReportCardView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 11)
         .padding(.vertical, 9)
-        .background(accent.opacity(0.1), in: .rect(cornerRadius: 14))
+        .background(Palette.tile, in: .rect(cornerRadius: 12))
     }
 
     // MARK: - Days
@@ -220,20 +226,22 @@ struct ReportCardView: View {
         let leading = cells.first.map { (calendar.component(.weekday, from: $0.start) - calendar.firstWeekday + 7) % 7 } ?? 0
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 5) {
-                Text("📅").font(.system(size: 12))
+                Image(systemName: "calendar.day.timeline.left")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
                 Text("Every day")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
                 Text("darker means more")
-                    .font(.system(size: 9))
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
             }
             HStack(spacing: 4) {
                 ForEach(Array(weekdayLetters().enumerated()), id: \.offset) { _, letter in
                     Text(letter)
-                        .font(.system(size: 8))
-                        .foregroundStyle(.tertiary)
+                        .font(.system(size: 9))
+                        .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -243,7 +251,7 @@ struct ReportCardView: View {
                 }
                 ForEach(cells) { bucket in
                     RoundedRectangle(cornerRadius: 4)
-                        .fill(Color.accentColor.opacity(0.1 + 0.9 * min(Double(bucket.total.sticks) / Double(peak), 1)))
+                        .fill(Color.metricTint(.sticks).opacity(0.1 + 0.9 * min(Double(bucket.total.sticks) / Double(peak), 1)))
                         .frame(height: 16)
                 }
             }
@@ -251,9 +259,9 @@ struct ReportCardView: View {
     }
 
     private func weekdayLetters() -> [String] {
-        var calendar = Calendar.current
-        calendar.firstWeekday = 1
-        return calendar.veryShortStandaloneWeekdaySymbols
+        let symbols = Calendar.current.veryShortStandaloneWeekdaySymbols
+        let first = Calendar.current.firstWeekday - 1
+        return (0..<7).map { symbols[(first + $0) % symbols.count] }
     }
 
     // MARK: - Ratio bars
@@ -262,7 +270,7 @@ struct ReportCardView: View {
         VStack(alignment: .leading, spacing: 10) {
             if let share = insights.weekendShare, totals.sticks > 0 {
                 ratioRow(
-                    "🏖",
+                    "sun.max",
                     "Weekend",
                     leading: share,
                     leftLabel: "\(Int((share * 100).rounded()))%",
@@ -272,12 +280,11 @@ struct ReportCardView: View {
                 )
             }
             if let hour = insights.busiestHour, totals.sticks > 0 {
-                let share = busiestShare
                 ratioRow(
-                    "🌙",
+                    "moon",
                     "Most active",
-                    leading: share,
-                    leftLabel: "\(Int((share * 100).rounded()))%",
+                    leading: busiestShare,
+                    leftLabel: "\(Int((busiestShare * 100).rounded()))%",
                     rightLabel: String(format: "%02d:00", hour),
                     leftTitle: String(localized: "of sticks"),
                     rightTitle: String(localized: "peak")
@@ -301,7 +308,7 @@ struct ReportCardView: View {
     }
 
     private func ratioRow(
-        _ emoji: String,
+        _ systemImage: String,
         _ title: LocalizedStringKey,
         leading: Double,
         leftLabel: String,
@@ -311,21 +318,23 @@ struct ReportCardView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 5) {
-                Text(emoji).font(.system(size: 12))
+                Image(systemName: systemImage)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
                 Text(title)
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
                 Text("\(leftLabel) \(leftTitle) · \(rightLabel) \(rightTitle)")
-                    .font(.system(size: 9))
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
             GeometryReader { geometry in
                 HStack(spacing: 2) {
                     RoundedRectangle(cornerRadius: 3)
-                        .fill(Color.accentColor.opacity(0.75))
+                        .fill(Color.metricTint(.sticks).opacity(0.85))
                         .frame(width: max(geometry.size.width * leading - 1, 3))
                     RoundedRectangle(cornerRadius: 3)
                         .fill(Color.secondary.opacity(0.18))
@@ -339,7 +348,9 @@ struct ReportCardView: View {
 
     private func lockRow(_ minutes: Int) -> some View {
         HStack(spacing: 8) {
-            Text("🔒").font(.system(size: 13))
+            Image(systemName: "lock.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(.orange)
             Text(String(format: String(localized: "Locked for %lld minutes after each stick"), minutes))
                 .font(.system(size: 11, weight: .semibold))
             Spacer()
@@ -354,14 +365,14 @@ struct ReportCardView: View {
             Text("IQ Tool")
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(.secondary)
-            Text("·").foregroundStyle(.tertiary)
+            Text("·").foregroundStyle(.secondary)
             Text(Date().formatted(date: .abbreviated, time: .omitted))
                 .font(.system(size: 10))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
             Spacer()
             Text(deviceFooter)
                 .font(.system(size: 10))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
     }
@@ -373,20 +384,18 @@ struct ReportCardView: View {
         return deviceRows.first?.device.name ?? ""
     }
 
+    /// A solid card with a hairline, not a picture of a glass pane.
+    ///
+    /// The previous version filled with `.background` and laid a 220 pt tinted circle
+    /// over the corner. In dark mode the fill resolved to the same near-black as the
+    /// page behind it, so the card had no edge at all, and the circle read as a smudge.
     private var background: some View {
-        RoundedRectangle(cornerRadius: 28)
-            .fill(.background)
-            .overlay(alignment: .topTrailing) {
-                Circle()
-                    .fill(Color.accentColor.opacity(0.07))
-                    .frame(width: 220, height: 220)
-                    .offset(x: 90, y: -110)
-                    .clipped()
+        RoundedRectangle(cornerRadius: 24, style: .continuous)
+            .fill(Palette.grouped)
+            .overlay {
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .strokeBorder(Palette.separator)
             }
-            .overlay(
-                RoundedRectangle(cornerRadius: 28)
-                    .strokeBorder(.primary.opacity(0.08))
-            )
     }
 
     // MARK: - Helpers

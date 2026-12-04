@@ -11,6 +11,10 @@ struct ReportView: View {
     @State private var isRendering = false
     @State private var renderFailed = false
 
+    /// The periods a poster makes sense for. "All records" and a custom span have no
+    /// comparable previous period, which is half of what the card says.
+    private static let periods: [StatsPeriod] = [.week, .month, .year]
+
     private var range: StatsRange? {
         manager.statsRange(period: period, anchor: anchor, customRange: nil)
     }
@@ -35,17 +39,21 @@ struct ReportView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 14) {
-                    pickers
+                VStack(spacing: Metric.stackSpacing) {
+                    rangeCard
+
                     if let range {
                         card(for: range)
-                        .shadow(color: .black.opacity(0.12), radius: 18, y: 8)
-                        .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
                     }
+
                     shareCard
                 }
-                .padding(16)
+                .padding(.horizontal, Metric.screenPadding)
+                .padding(.top, 8)
+                .padding(.bottom, Metric.screenPadding)
             }
+            .background(Palette.screen)
             .navigationTitle("Report")
             // Presented from the item, never from a flag next to an optional: the
             // first tap used to open a sheet built while the image was still nil,
@@ -56,57 +64,73 @@ struct ReportView: View {
         }
     }
 
-    private var pickers: some View {
+    private var rangeCard: some View {
         Card {
-            VStack(alignment: .leading, spacing: 10) {
-                SectionHeading("Which range to share", subtitle: "The image follows the current light or dark appearance")
+            VStack(alignment: .leading, spacing: Metric.rowSpacing) {
                 HStack(spacing: 8) {
-                    ForEach([StatsPeriod.week, .month, .year]) { candidate in
-                        let active = candidate == period
-                        Button {
-                            period = candidate
-                            anchor = Date()
-                        } label: {
-                            Text(label(candidate))
-                                .font(.subheadline.weight(active ? .semibold : .regular))
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 6)
-                                .background(
-                                    active ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.06),
-                                    in: .capsule
-                                )
-                        }
-                        .buttonStyle(.plain)
+                    Button { step(-1) } label: {
+                        Image(systemName: "chevron.left")
                     }
-                    Spacer()
-                    Button { step(-1) } label: { Image(systemName: "chevron.left") }
-                        .buttonStyle(.glass)
-                    Button { step(1) } label: { Image(systemName: "chevron.right") }
-                        .buttonStyle(.glass)
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.circle)
+                    .accessibilityLabel("Previous")
+
+                    Spacer(minLength: 4)
+
+                    Text(rangeTitle)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+
+                    Spacer(minLength: 4)
+
+                    Button { step(1) } label: {
+                        Image(systemName: "chevron.right")
+                    }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.circle)
+                    .disabled(!(range?.canStepForward ?? false))
+                    .accessibilityLabel("Next")
                 }
+
+                Picker("Range", selection: $period) {
+                    ForEach(Self.periods) { candidate in
+                        Text(label(candidate)).tag(candidate)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: period) { _, _ in anchor = Date() }
+
+                Text("The image follows the current light or dark appearance.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
     }
 
     private var shareCard: some View {
         Card {
-            VStack(alignment: .leading, spacing: 10) {
-                SectionHeading("Share", subtitle: "390 pt wide, exactly a phone screen")
+            VStack(alignment: .leading, spacing: Metric.rowSpacing) {
+                SectionHeading("Share", subtitle: "One image, at the width of a phone screen")
                 Button {
                     render()
                 } label: {
-                    HStack {
-                        if isRendering { ProgressView() } else { Image(systemName: "square.and.arrow.up") }
+                    HStack(spacing: 6) {
+                        if isRendering {
+                            ProgressView()
+                        } else {
+                            Image(systemName: "square.and.arrow.up")
+                        }
                         Text(isRendering ? "Rendering…" : "Render and share")
                     }
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.glass)
+                .buttonStyle(.borderedProminent)
                 .disabled(isRendering)
                 if renderFailed {
-                    Text("Could not render the image")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                    Label("Could not render the image", systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
                 }
             }
         }
@@ -128,6 +152,16 @@ struct ReportView: View {
             healthLockMinutes: manager.settings.healthLockEnabled ? manager.settings.healthLockMinutes : nil,
             days: days
         )
+    }
+
+    private var rangeTitle: String {
+        guard let range else { return String(localized: "No records yet") }
+        let start = range.interval.start.formatted(date: .abbreviated, time: .omitted)
+        let end = range.interval.end.addingTimeInterval(-1).formatted(date: .abbreviated, time: .omitted)
+        if range.period == .year {
+            return range.interval.start.formatted(.dateTime.year())
+        }
+        return "\(start) – \(end)"
     }
 
     private func label(_ period: StatsPeriod) -> LocalizedStringKey {
