@@ -103,7 +103,7 @@ struct Card<Content: View>: View {
                 radius: isOn ? 16 : 10,
                 y: isOn ? 2 : 4
             )
-            .animation(.smooth(duration: 0.25), value: state)
+            .animation(Motion.settle, value: state)
     }
 }
 
@@ -164,6 +164,31 @@ enum Metric {
     static let tileSpacing: CGFloat = 8
     /// Screen margins.
     static let screenPadding: CGFloat = 16
+}
+
+/// The app's motion, as two springs and a roll.
+///
+/// A duration is the wrong control for a phone: it cannot be interrupted, and it makes
+/// every change feel prescribed rather than physical. These are springs, described the
+/// way Apple describes them - a *response* (how quickly the value reaches the target)
+/// and a *damping fraction* (whether it overshoots on the way).
+///
+/// Overshoot is reserved for changes the user's own finger caused: a tap that commits,
+/// a value landing. Anything the app does on its own - a status arriving, a card
+/// changing state - settles without bounce, because nothing physical preceded it.
+enum Motion {
+    /// A state change the app caused. Critically damped: no overshoot.
+    static let settle = Animation.spring(response: 0.36, dampingFraction: 1)
+
+    /// A change the user committed. Slight overshoot, so the commit lands.
+    static let pop = Animation.spring(response: 0.30, dampingFraction: 0.72)
+
+    /// Touch-down and touch-up. Short and nearly damped, so it reads as contact.
+    static let press = Animation.spring(response: 0.22, dampingFraction: 0.9)
+
+    /// Digits replacing digits. Snappier than a spring needs to be, because the number
+    /// underneath is what changed and the eye is already there.
+    static let roll = Animation.snappy(duration: 0.28, extraBounce: 0.05)
 }
 
 /// A section heading with an optional subtitle and trailing control.
@@ -234,6 +259,7 @@ struct MetricTile: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .contentTransition(.numericText())
+                .animation(Motion.roll, value: value)
             // Always present, empty or not. A tile without a caption used to be a line
             // shorter than its neighbours, and a caption long enough to wrap used to
             // reflow after the surface behind it had already been sized - so the text
@@ -273,8 +299,8 @@ struct TappableRowStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .opacity(configuration.isPressed ? 0.72 : 1)
-            .scaleEffect(configuration.isPressed ? 0.99 : 1)
-            .animation(.smooth(duration: 0.16), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(Motion.press, value: configuration.isPressed)
     }
 }
 
@@ -305,7 +331,7 @@ struct FieldSurface: ViewModifier {
                         lineWidth: isFocused ? 1.5 : 1
                     )
             }
-            .animation(.easeOut(duration: 0.15), value: isFocused)
+            .animation(Motion.settle, value: isFocused)
     }
 }
 
@@ -369,7 +395,7 @@ struct StatusRing: View {
                 .trim(from: 0, to: min(max(progress, 0), 1))
                 .stroke(tint, style: StrokeStyle(lineWidth: lineWidth * scale, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-                .animation(.smooth(duration: 0.35), value: progress)
+                .animation(Motion.pop, value: progress)
         }
         .frame(width: diameter * scale, height: diameter * scale)
     }
