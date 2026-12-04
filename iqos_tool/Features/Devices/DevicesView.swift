@@ -62,7 +62,7 @@ struct DevicesView: View {
     private var summaryCard: some View {
         let interval = Calendar.current.dateInterval(of: .day, for: Date())
         let today = interval.map { manager.totals(interval: $0, deviceID: nil) } ?? .zero
-        return GlassCard(tint: .orange) {
+        return Card(tint: .orange) {
             VStack(alignment: .leading, spacing: 12) {
                 SectionHeading("Today", subtitle: "All devices combined")
                 HStack(spacing: 10) {
@@ -99,7 +99,7 @@ struct DevicesView: View {
     }
 
     private var emptyState: some View {
-        GlassCard {
+        Card {
             VStack(spacing: 12) {
                 Image(systemName: "dot.radiowaves.left.and.right")
                     .font(.system(size: 36, weight: .light))
@@ -129,12 +129,12 @@ private struct DeviceSummaryCard: View {
     let today: UsageTotals
     let pendingCount: Int
 
-    private var cardState: GlassCardState {
+    private var cardState: CardState {
         status.isReachable ? .on : .off
     }
 
     var body: some View {
-        GlassCard(state: cardState, tint: .green) {
+        Card(state: cardState, tint: .green) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 14) {
                     ZStack {
@@ -217,7 +217,7 @@ struct DeviceScannerSheet: View {
                     }
 
                     if manager.discoveredDevices.isEmpty {
-                        GlassCard {
+                        Card {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text("Nothing found yet")
                                     .font(.headline)
@@ -230,7 +230,7 @@ struct DeviceScannerSheet: View {
 
                     ForEach(manager.discoveredDevices) { device in
                         let alreadyPaired = manager.knownDevices.contains { $0.id == device.id.uuidString }
-                        GlassCard {
+                        Card {
                             HStack(spacing: 12) {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(device.name ?? "Unknown device")

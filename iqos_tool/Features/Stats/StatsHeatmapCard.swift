@@ -13,7 +13,7 @@ struct StatsHeatmapCard: View {
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 7)
 
     var body: some View {
-        GlassCard {
+        Card {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeading(title, subtitle: subtitle)
                 content

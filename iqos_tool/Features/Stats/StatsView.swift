@@ -200,7 +200,7 @@ struct StatsView: View {
 
     private var rhythmCard: some View {
         let shares = insights
-        return GlassCard {
+        return Card {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeading("Rhythm", subtitle: "The shape of this period")
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
@@ -236,7 +236,7 @@ struct StatsView: View {
     }
 
     private var miniTrends: some View {
-        GlassCard {
+        Card {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeading("All four at once", subtitle: "Puffs, smoking time and spend over the same buckets")
                 trendRow("Puffs", values: buckets.map { Double($0.total.puffs) }, tint: .metric(.puffs))
@@ -301,7 +301,7 @@ struct StatsView: View {
     private var weekdayCard: some View {
         let profile = weekdayProfile
         let peak = max(profile.map(\.value).max() ?? 0, 1)
-        return GlassCard {
+        return Card {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeading("Weekday distribution", subtitle: "Which days carry the most")
                 HStack(alignment: .bottom, spacing: 6) {
@@ -325,7 +325,7 @@ struct StatsView: View {
             ledger: manager.ledger
         ).filter { deviceIDs.isEmpty || deviceIDs.contains($0.device.id) }
         let peak = max(rows.map { $0.totals.sticks }.max() ?? 0, 1)
-        return GlassCard {
+        return Card {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeading("Per device", subtitle: "What each device used in this range")
                 if rows.isEmpty {
@@ -354,7 +354,7 @@ struct StatsView: View {
     private var lifetimeCard: some View {
         let rows = UsageQuery.lifetime(in: manager.ledger, deviceID: deviceIDs.count == 1 ? deviceIDs.first : nil)
             .filter { deviceIDs.isEmpty || deviceIDs.contains($0.device.id) }
-        return GlassCard(tint: .purple) {
+        return Card(tint: .purple) {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeading("Lifetime totals", subtitle: "Counted by the device itself since it was made")
                 if rows.isEmpty {
@@ -388,7 +388,7 @@ struct StatsView: View {
                 isPriced: totals.isPriced
             )
         } label: {
-            GlassCard {
+            Card {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Read log").font(.subheadline.weight(.semibold))
@@ -405,7 +405,7 @@ struct StatsView: View {
     }
 
     private var allTimeCard: some View {
-        GlassCard(tint: .purple) {
+        Card(tint: .purple) {
             VStack(alignment: .leading, spacing: 8) {
                 SectionHeading("All records", subtitle: "Across devices, from the first record")
                 Text("The lifetime view has no comparable time axis, so there is no chart. The lifetime totals and the read log below cover everything.")

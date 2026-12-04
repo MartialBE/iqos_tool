@@ -1,66 +1,132 @@
 import SwiftUI
 
-/// The look of the app: glass cards whose edge says whether a setting is on.
+#if canImport(UIKit)
+import UIKit
+#endif
+
+/// The adaptive colours the surfaces are built from.
 ///
-/// Edge highlight is the primary on/off signal by design: a filled card would hide
-/// the glass, and a coloured control would compete with the tint. On = a tinted,
-/// brighter rim; off = a faint white rim; unknown = a neutral rim that never lies
-/// about state the app has not read.
-enum GlassCardState {
+/// Written out here rather than as `Palette.separator` at each call site: the shorthand
+/// needs a contextual type to resolve, and `Color(uiColor:)` on the semantic
+/// `UIColor`s is the only form that follows the appearance *and* the increased-contrast
+/// setting.
+enum Palette {
+    /// A card's own surface, over the grouped background behind it.
+    static var grouped: Color {
+        #if canImport(UIKit)
+        Color(uiColor: .secondarySystemGroupedBackground)
+        #else
+        Color(nsColor: .controlBackgroundColor)
+        #endif
+    }
+
+    /// A tile or field inside a card: one step lighter than the card in dark mode, one
+    /// step darker in light mode, because both are the "recessed" direction there.
+    static var tile: Color {
+        #if canImport(UIKit)
+        Color(uiColor: .tertiarySystemGroupedBackground)
+        #else
+        Color(nsColor: .windowBackgroundColor)
+        #endif
+    }
+
+    /// The page behind the cards. Grouped screens sit on this; an ungrouped one would
+    /// leave a card on the plain background with no edge to read it against.
+    static var screen: Color {
+        #if canImport(UIKit)
+        Color(uiColor: .systemGroupedBackground)
+        #else
+        Color(nsColor: .windowBackgroundColor)
+        #endif
+    }
+
+    /// A hairline that adapts, for card rims and the ring track.
+    static var separator: Color {
+        #if canImport(UIKit)
+        Color(uiColor: .separator)
+        #else
+        Color(nsColor: .separatorColor)
+        #endif
+    }
+}
+
+/// The app's one card surface.
+///
+/// A grouped-content surface, not a material. Glass is for chrome that floats over
+/// scrolling content; a stack of translucent cards puts a light surface on a light
+/// surface, and the text inside loses the contrast it was relying on. This is opaque,
+/// adapts to both appearances, and is the only place card chrome is defined.
+///
+/// State is carried by the rim and a faint wash rather than by a filled background, so
+/// a card that is "on" still reads as the same object as one that is "off".
+enum CardState {
+    /// The setting is on, or the device is reachable.
     case on
+    /// The setting is off, or the device is out of range.
     case off
+    /// Nothing has been read yet. Never dressed up as either of the other two.
     case unknown
 }
 
-struct GlassCard<Content: View>: View {
-    var state: GlassCardState = .unknown
+struct Card<Content: View>: View {
+    var state: CardState = .unknown
     var tint: Color = .accentColor
-    var padding: CGFloat = 16
+    var padding: CGFloat = Metric.cardPadding
     @ViewBuilder var content: Content
-
-    private var cornerRadius: CGFloat { 24 }
 
     private var rimColor: Color {
         switch state {
-        case .on: return tint
-        case .off: return .white.opacity(0.12)
-        case .unknown: return .white.opacity(0.18)
+        case .on: return tint.opacity(0.55)
+        case .off: return Palette.separator
+        case .unknown: return Palette.separator
         }
     }
 
     private var rimWidth: CGFloat {
-        switch state {
-        case .on: return 2
-        case .off: return 1
-        case .unknown: return 1
-        }
+        state == .on ? 1.5 : 1
+    }
+
+    private var wash: Color {
+        state == .on ? tint.opacity(0.07) : .clear
     }
 
     var body: some View {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .glassEffect(
-                // No `.interactive()`: it asks the glass for per-frame feedback, and a
-                // device card re-renders on every status change - which the system then
-                // reports as "glassEffect() tried to update multiple times per frame".
-                state == .on ? .regular.tint(tint.opacity(0.18)) : .regular,
-                in: .rect(cornerRadius: cornerRadius)
-            )
+            .background {
+                RoundedRectangle(cornerRadius: Metric.cardRadius, style: .continuous)
+                    .fill(Palette.grouped)
+                RoundedRectangle(cornerRadius: Metric.cardRadius, style: .continuous)
+                    .fill(wash)
+            }
             .overlay {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                RoundedRectangle(cornerRadius: Metric.cardRadius, style: .continuous)
                     .strokeBorder(rimColor, lineWidth: rimWidth)
             }
-            .shadow(
-                color: state == .on ? tint.opacity(0.25) : .black.opacity(0.06),
-                radius: state == .on ? 14 : 8,
-                y: state == .on ? 2 : 4
-            )
-            .animation(.smooth(duration: 0.25), value: state)
+            .animation(.smooth(duration: 0.22), value: state)
     }
 }
 
-/// A section heading with an optional trailing control.
+/// The spacing and shape scale. Every value the UI uses comes from here, so a card, a
+/// tile and a section gap are the same distances everywhere instead of per-call-site
+/// guesses.
+enum Metric {
+    static let cardRadius: CGFloat = 20
+    static let tileRadius: CGFloat = 14
+    static let cardPadding: CGFloat = 16
+    static let tilePadding: CGFloat = 12
+    /// Gap between cards in a scrolling list.
+    static let stackSpacing: CGFloat = 12
+    /// Gap between rows inside a card.
+    static let rowSpacing: CGFloat = 10
+    /// Gap between tiles laid out side by side.
+    static let tileSpacing: CGFloat = 8
+    /// Screen margins.
+    static let screenPadding: CGFloat = 16
+}
+
+/// A section heading with an optional subtitle and trailing control.
 struct SectionHeading<Trailing: View>: View {
     let title: LocalizedStringKey
     var subtitle: LocalizedStringKey?
@@ -68,7 +134,7 @@ struct SectionHeading<Trailing: View>: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 1) {
                 Text(title)
                     .font(.headline)
                 if let subtitle {
@@ -89,7 +155,10 @@ extension SectionHeading where Trailing == EmptyView {
     }
 }
 
-/// A chip row used for the metric and dimension pickers.
+/// One figure with a label, used inside `Card`s and in the metric rows.
+///
+/// A tile is a label and a number, not another surface: nesting a tile's background in
+/// a card's produced two outlines a few points apart, which read as a mistake.
 struct MetricTile: View {
     let title: LocalizedStringKey
     let value: String
@@ -98,11 +167,11 @@ struct MetricTile: View {
     var tint: Color = .accentColor
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
                 if let icon {
                     Image(systemName: icon)
-                        .font(.caption.weight(.semibold))
+                        .font(.caption)
                         .foregroundStyle(tint)
                 }
                 Text(title)
@@ -112,12 +181,13 @@ struct MetricTile: View {
             .lineLimit(1)
             Text(value)
                 .font(.title3.weight(.semibold).monospacedDigit())
+                .foregroundStyle(.primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .contentTransition(.numericText())
             // Always present, empty or not. A tile without a caption used to be a line
             // shorter than its neighbours, and a caption long enough to wrap used to
-            // reflow after the glass behind it had already been sized - so the text
+            // reflow after the surface behind it had already been sized - so the text
             // hung outside its own tile.
             Text(caption ?? "")
                 .font(.caption2)
@@ -126,16 +196,32 @@ struct MetricTile: View {
                 .minimumScaleFactor(0.75)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .glassEffect(.regular, in: .rect(cornerRadius: 18))
+        .padding(Metric.tilePadding)
+        .background(Palette.tile, in: .rect(cornerRadius: Metric.tileRadius))
     }
 }
 
-/// A text field that survives both appearances.
+/// A row that can be tapped, with the press feedback SwiftUI only gives a button.
+struct TappableRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.72 : 1)
+            .scaleEffect(configuration.isPressed ? 0.99 : 1)
+            .animation(.smooth(duration: 0.16), value: configuration.isPressed)
+    }
+}
+
+extension ButtonStyle where Self == TappableRowStyle {
+    /// For navigation rows and cards that are buttons. Presses on touch-down, so the
+    /// first frame of the interaction is already visible.
+    static var tappableRow: TappableRowStyle { TappableRowStyle() }
+}
+
+/// A text field surface that survives both appearances.
 ///
-/// `.roundedBorder` is a flat, near-black box on a dark card - no edge, no fill, and
-/// the placeholder is the only thing visible. This draws its own surface instead
-/// (opaque in both schemes) and lifts the border while it has focus.
+/// `.roundedBorder` is a flat, near-black box in the field's context - no edge, no
+/// fill, and the placeholder is the only thing visible. This draws its own surface
+/// instead and lifts the border while it has focus.
 struct FieldSurface: ViewModifier {
     var isFocused: Bool
     var tint: Color = .accentColor
@@ -144,11 +230,11 @@ struct FieldSurface: ViewModifier {
         content
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(OpaqueSurface.field, in: .rect(cornerRadius: 10))
+            .background(Palette.tile, in: .rect(cornerRadius: 10))
             .overlay {
                 RoundedRectangle(cornerRadius: 10)
                     .strokeBorder(
-                        isFocused ? tint.opacity(0.8) : Color.primary.opacity(0.12),
+                        isFocused ? tint : Palette.separator,
                         lineWidth: isFocused ? 1.5 : 1
                     )
             }
@@ -166,8 +252,7 @@ extension View {
 ///
 /// Settings screens write straight to storage, so a save that worked looked exactly
 /// like one that did nothing: the value in the field is the same either way. This is
-/// the receipt - a check that appears over the field, names what changed, and leaves
-/// on its own.
+/// the receipt - a check that appears, names what changed, and leaves on its own.
 struct SaveConfirmation: Equatable {
     var message: String
     /// Distinguishes two saves of the same text, so the animation runs again.
@@ -193,43 +278,41 @@ struct SaveReceipt: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .background(.green.opacity(0.14), in: .capsule)
-            .overlay { Capsule().strokeBorder(.green.opacity(0.35)) }
             .transition(.opacity.combined(with: .move(edge: .top)))
     }
 }
 
-/// Opaque backdrops, for the places where a material or a hierarchical style resolved
-/// to something invisible (the chart tooltip, the settings fields).
-enum OpaqueSurface {
-    static var field: Color {
-        #if os(iOS)
-        Color(uiColor: .secondarySystemGroupedBackground)
-        #else
-        Color(nsColor: .controlBackgroundColor)
-        #endif
-    }
-}
-
 /// Battery-style ring used on the device card.
+///
+/// The diameter and stroke scale with the text size, so the number inside the ring
+/// stays inside it when the reader asks for larger type.
 struct StatusRing: View {
     let progress: Double
     var tint: Color = .accentColor
-    var lineWidth: CGFloat = 6
+    var diameter: CGFloat = 44
+    var lineWidth: CGFloat = 5
+
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
     var body: some View {
         ZStack {
             Circle()
-                .stroke(.white.opacity(0.15), lineWidth: lineWidth)
+                .stroke(Palette.separator, lineWidth: lineWidth * scale)
             Circle()
                 .trim(from: 0, to: min(max(progress, 0), 1))
-                .stroke(tint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .stroke(tint, style: StrokeStyle(lineWidth: lineWidth * scale, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .animation(.smooth(duration: 0.35), value: progress)
         }
+        .frame(width: diameter * scale, height: diameter * scale)
     }
 }
 
 /// A labelled row for the device information list.
+///
+/// The value truncates in the middle rather than the tail: a serial number and a
+/// firmware build differ in their middle, so a tail-truncated string hides exactly the
+/// part that tells two of them apart.
 struct InfoRow: View {
     let title: LocalizedStringKey
     let value: String
@@ -237,14 +320,16 @@ struct InfoRow: View {
     var isCopyable = false
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(title)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-            Spacer(minLength: 12)
+            Spacer(minLength: 8)
             Text(value)
                 .font(monospaced ? .subheadline.monospaced() : .subheadline)
                 .multilineTextAlignment(.trailing)
+                .lineLimit(1)
+                .truncationMode(.middle)
                 .textSelection(.enabled)
         }
     }
@@ -254,20 +339,20 @@ struct InfoRow: View {
 struct StatusPill: View {
     enum Tone {
         case neutral, success, warning, failure
+
+        var color: Color {
+            switch self {
+            case .neutral: return .secondary
+            case .success: return .green
+            case .warning: return .orange
+            case .failure: return .red
+            }
+        }
     }
 
     let text: LocalizedStringKey
     var systemImage: String?
     var tone: Tone = .neutral
-
-    private var color: Color {
-        switch tone {
-        case .neutral: return .secondary
-        case .success: return .green
-        case .warning: return .orange
-        case .failure: return .red
-        }
-    }
 
     var body: some View {
         HStack(spacing: 4) {
@@ -276,10 +361,10 @@ struct StatusPill: View {
             }
             Text(text).font(.caption.weight(.medium))
         }
-        .foregroundStyle(color)
+        .foregroundStyle(tone.color)
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(color.opacity(0.14), in: .capsule)
+        .background(tone.color.opacity(0.14), in: .capsule)
     }
 }
 
@@ -291,6 +376,10 @@ extension Color {
     }
 
     /// Tint per metric so the charts stay recognisable across screens.
+    ///
+    /// This is the definition; `Color.metric(_:)` and `metricTint(_:)` in the chart and
+    /// heat-map files used to be two names for the same switch, so a metric tint change
+    /// had to be made in two places or the bars and the heat map disagreed.
     static func metricTint(_ metric: UsageMetric) -> Color {
         switch metric {
         case .sticks: return .orange

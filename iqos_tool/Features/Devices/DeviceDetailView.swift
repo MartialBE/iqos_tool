@@ -86,7 +86,7 @@ struct DeviceDetailView: View {
     // MARK: - Header
 
     private func header(_ device: KnownDevice) -> some View {
-        GlassCard(state: status.isReachable ? .on : .off, tint: .green) {
+        Card(state: status.isReachable ? .on : .off, tint: .green) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 16) {
                     ZStack {
@@ -173,7 +173,7 @@ struct DeviceDetailView: View {
 
     private var brightnessCard: some View {
         let isOn = (status.brightnessPercent ?? 0) > 0
-        return GlassCard(state: isOn ? .on : .off, tint: .orange) {
+        return Card(state: isOn ? .on : .off, tint: .orange) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Label("Indicator Light", systemImage: "light.max")
@@ -208,7 +208,7 @@ struct DeviceDetailView: View {
 
     private var lockCard: some View {
         let locked = status.isLocked
-        return GlassCard(state: locked == true ? .on : .off, tint: .red) {
+        return Card(state: locked == true ? .on : .off, tint: .red) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
                     Label("Device Lock", systemImage: locked == true ? "lock.fill" : "lock.open")
@@ -233,7 +233,7 @@ struct DeviceDetailView: View {
     private func healthLockCard(_ device: KnownDevice) -> some View {
         guard let deadline = status.healthLockDeadline, deadline > Date() else { return AnyView(EmptyView()) }
         return AnyView(
-            GlassCard(state: .on, tint: .pink) {
+            Card(state: .on, tint: .pink) {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {
                         Label("Health lock", systemImage: "figure.cooldown")
@@ -260,7 +260,7 @@ struct DeviceDetailView: View {
     // MARK: - Information
 
     private func infoCard(_ device: KnownDevice) -> some View {
-        GlassCard {
+        Card {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeading("Device information")
                 InfoRow(title: "Name", value: device.displayName)
@@ -298,7 +298,7 @@ struct DeviceDetailView: View {
     private func lifetimeCard(_ device: KnownDevice) -> some View {
         let entry = manager.ledger.device(id: device.id)
         let counters = entry?.lastCounters
-        return GlassCard(tint: .purple) {
+        return Card(tint: .purple) {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeading(
                     "Lifetime on the device",
@@ -347,7 +347,7 @@ struct DeviceDetailView: View {
             if pending.isEmpty {
                 EmptyView()
             } else {
-                GlassCard(state: .on, tint: .orange) {
+                Card(state: .on, tint: .orange) {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionHeading("Queued until the device is free", subtitle: "Applied on the next connection")
                         ForEach(pending) { action in
@@ -380,7 +380,7 @@ struct DeviceDetailView: View {
             if entries.isEmpty {
                 EmptyView()
             } else {
-                GlassCard {
+                Card {
                     VStack(alignment: .leading, spacing: 8) {
                         SectionHeading("Recent activity")
                         ForEach(Array(entries)) { entry in
@@ -421,7 +421,7 @@ struct ToggleGlassCard: View {
     let supported: Bool
     let onChange: (Bool) -> Void
 
-    private var cardState: GlassCardState {
+    private var cardState: CardState {
         guard supported else { return .unknown }
         switch isOn {
         case .some(true): return .on
@@ -431,7 +431,7 @@ struct ToggleGlassCard: View {
     }
 
     var body: some View {
-        GlassCard(state: cardState, tint: tint) {
+        Card(state: cardState, tint: tint) {
             Button {
                 onChange(!(isOn ?? false))
             } label: {

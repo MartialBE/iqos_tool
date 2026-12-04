@@ -57,7 +57,7 @@ struct ReportView: View {
     }
 
     private var pickers: some View {
-        GlassCard {
+        Card {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeading("Which range to share", subtitle: "The image follows the current light or dark appearance")
                 HStack(spacing: 8) {
@@ -89,7 +89,7 @@ struct ReportView: View {
     }
 
     private var shareCard: some View {
-        GlassCard {
+        Card {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeading("Share", subtitle: "390 pt wide, exactly a phone screen")
                 Button {

@@ -76,7 +76,7 @@ struct ComplianceGateView: View {
     }
 
     private var regionStep: some View {
-        GlassCard {
+        Card {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Are you currently located within the territory of the Republic of China?")
                     .font(.subheadline)
@@ -93,7 +93,7 @@ struct ComplianceGateView: View {
     }
 
     private var ageStep: some View {
-        GlassCard {
+        Card {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Select your birth year to confirm you are 20 years of age or older.")
                     .font(.subheadline)

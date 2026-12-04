@@ -140,7 +140,7 @@ struct SettingsView: View {
     // MARK: - Pricing
 
     private var pricingCard: some View {
-        GlassCard {
+        Card {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeading("Pricing", subtitle: "Used to turn sticks into money")
                 HStack {
@@ -224,7 +224,7 @@ struct SettingsView: View {
     // MARK: - Data
 
     private var dataCard: some View {
-        GlassCard {
+        Card {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeading(
                     "Data",
@@ -295,7 +295,7 @@ struct SettingsView: View {
         return NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    GlassCard {
+                    Card {
                         VStack(alignment: .leading, spacing: 8) {
                             SectionHeading("Backup contents")
                             Text(verbatim: pending.fileName)
@@ -311,7 +311,7 @@ struct SettingsView: View {
                             InfoRow(title: "From version", value: payload?.appVersion ?? "unknown")
                         }
                     }
-                    GlassCard {
+                    Card {
                         VStack(alignment: .leading, spacing: 10) {
                             SectionHeading("How to apply it")
                             Text("Merge keeps what is already on this phone and adds the file's days without counting any of them twice. Replace discards this phone's usage, devices and settings and uses the file's instead.")
@@ -378,7 +378,7 @@ struct SettingsView: View {
     }
 
     private var healthLockCard: some View {
-        GlassCard(state: manager.settings.healthLockEnabled ? .on : .off, tint: .pink) {
+        Card(state: manager.settings.healthLockEnabled ? .on : .off, tint: .pink) {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeading("Health lock", subtitle: "Lock the device after each new stick")
                 Toggle("Enable health lock", isOn: Binding(
@@ -473,7 +473,7 @@ struct SettingsView: View {
     // MARK: - Background
 
     private var backgroundCard: some View {
-        GlassCard(state: manager.settings.backgroundRefreshEnabled ? .on : .off, tint: .blue) {
+        Card(state: manager.settings.backgroundRefreshEnabled ? .on : .off, tint: .blue) {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeading("Background reading", subtitle: "What iOS actually allows")
                 Toggle("Read known devices in the background", isOn: Binding(
@@ -501,7 +501,7 @@ struct SettingsView: View {
     // MARK: - Devices
 
     private var devicesCard: some View {
-        GlassCard {
+        Card {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeading("Devices", subtitle: "Everything recorded is merged unless you filter")
                 if manager.knownDevices.isEmpty {
@@ -546,7 +546,7 @@ struct SettingsView: View {
     // MARK: - Diagnostics
 
     private var diagnosticsCard: some View {
-        GlassCard {
+        Card {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeading("Diagnostics", subtitle: "What the app can and cannot do here")
                 InfoRow(title: "Shared container", value: UsageStore.isSharedContainerAvailable ? "available" : "missing")

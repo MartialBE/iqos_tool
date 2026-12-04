@@ -46,7 +46,7 @@ struct StatsChartCard: View {
     }
 
     var body: some View {
-        GlassCard {
+        Card {
             VStack(alignment: .leading, spacing: 10) {
                 Chart {
                     ForEach(buckets) { bucket in
@@ -235,7 +235,7 @@ struct StatsSelectionStrip: View {
     let onClear: () -> Void
 
     var body: some View {
-        GlassCard(tint: .accentColor) {
+        Card(tint: .accentColor) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text(label).font(.subheadline.weight(.semibold))
