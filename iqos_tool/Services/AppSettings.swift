@@ -19,12 +19,35 @@ struct AppSettings: Codable, Equatable, Sendable {
     /// Interval the foreground refresh loop waits between passes, in seconds.
     var autoRefreshInterval: Int = 300
 
-    /// `nil` means "all devices merged".
-    var statisticsDeviceID: String?
+    /// Which devices the statistics screen shows. Empty means all of them.
+    var statisticsDeviceIDs: [String] = []
 
     /// Collect the in-app log and let diagnostics be exported. Off unless asked for:
     /// the buffer is only worth its memory while someone is reading it.
     var debugLoggingEnabled: Bool = false
+
+    /// The old single selection, kept so files written before the multi-select
+    /// picker still decode.
+    private enum CodingKeys: String, CodingKey {
+        case packPrice, hasOfferedBackfill
+        case healthLockEnabled, healthLockMinutes, healthLockMaximumMinutes
+        case backgroundRefreshEnabled, autoRefreshInterval
+        case statisticsDeviceIDs, statisticsDeviceID
+        case debugLoggingEnabled
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(packPrice, forKey: .packPrice)
+        try container.encode(hasOfferedBackfill, forKey: .hasOfferedBackfill)
+        try container.encode(healthLockEnabled, forKey: .healthLockEnabled)
+        try container.encode(healthLockMinutes, forKey: .healthLockMinutes)
+        try container.encode(healthLockMaximumMinutes, forKey: .healthLockMaximumMinutes)
+        try container.encode(backgroundRefreshEnabled, forKey: .backgroundRefreshEnabled)
+        try container.encode(autoRefreshInterval, forKey: .autoRefreshInterval)
+        try container.encode(statisticsDeviceIDs, forKey: .statisticsDeviceIDs)
+        try container.encode(debugLoggingEnabled, forKey: .debugLoggingEnabled)
+    }
 
     var perStickPrice: Double {
         packPrice / Double(PackPricingConstants.sticksPerPack)
@@ -51,7 +74,11 @@ struct AppSettings: Codable, Equatable, Sendable {
             ?? defaults.backgroundRefreshEnabled
         autoRefreshInterval = try container.decodeIfPresent(Int.self, forKey: .autoRefreshInterval)
             ?? defaults.autoRefreshInterval
-        statisticsDeviceID = try container.decodeIfPresent(String.self, forKey: .statisticsDeviceID)
+        statisticsDeviceIDs = try container.decodeIfPresent([String].self, forKey: .statisticsDeviceIDs) ?? []
+        if statisticsDeviceIDs.isEmpty,
+           let legacy = try container.decodeIfPresent(String.self, forKey: .statisticsDeviceID) {
+            statisticsDeviceIDs = [legacy]
+        }
         debugLoggingEnabled = try container.decodeIfPresent(Bool.self, forKey: .debugLoggingEnabled)
             ?? defaults.debugLoggingEnabled
     }

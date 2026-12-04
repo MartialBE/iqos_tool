@@ -87,38 +87,6 @@ extension SectionHeading where Trailing == EmptyView {
 }
 
 /// A chip row used for the metric and dimension pickers.
-struct ChipPicker<Value: Hashable>: View {
-    let options: [Value]
-    let title: (Value) -> String
-    @Binding var selection: Value
-
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(options, id: \.self) { option in
-                    let isSelected = option == selection
-                    Button {
-                        withAnimation(.smooth(duration: 0.2)) { selection = option }
-                    } label: {
-                        Text(title(option))
-                            .font(.subheadline.weight(isSelected ? .semibold : .regular))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .foregroundStyle(isSelected ? Color.white : Color.primary)
-                            .glassEffect(
-                                isSelected ? .regular.tint(.accentColor).interactive() : .regular,
-                                in: .capsule
-                            )
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 1)
-        }
-    }
-}
-
-/// One number with a caption, used in grids of two or three.
 struct MetricTile: View {
     let title: LocalizedStringKey
     let value: String
@@ -227,6 +195,12 @@ struct StatusPill: View {
 }
 
 extension Color {
+    /// Stable colour per device, in the order devices appear.
+    static func seriesColor(_ index: Int) -> Color {
+        let palette: [Color] = [.orange, .teal, .purple, .green, .blue, .pink]
+        return palette[abs(index) % palette.count]
+    }
+
     /// Tint per metric so the charts stay recognisable across screens.
     static func metricTint(_ metric: UsageMetric) -> Color {
         switch metric {

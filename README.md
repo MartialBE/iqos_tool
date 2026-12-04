@@ -25,7 +25,9 @@ This app is inspired by and derived from the device-control research in [`haunte
 - Read firmware version, product number, total usage count, days used, voltage, and diagnostics.
 - Track usage as a per-device ledger: sticks, puffs, heating time and cost per hour, day, week and year.
 - Switch the statistics page between aggregations and between sticks, puffs, heating time and money, with a heat map, bars, trend, average puffs per stick and daily heating average.
-- Build a report for a month, a year or a custom range and export it as one shareable image.
+- Build a report for a week, a month or a year and export it as one shareable image, at phone width and in the current light or dark appearance: one big number, one verdict, a day strip, what it cost, and the health lock rule when it is on.
+- Read the chart by touching it: a tooltip follows the finger and the numbers stay below after you let go, split by device when several are selected.
+- Drill into a read log that lists every observation with the actual time the app made it.
 - Automatically search for known devices when the app opens, then refresh data after connecting.
 - Configure data refresh interval, background refresh, background scan, and auto search.
 - Set a health lock: after a new stick is detected, the device stays locked for as long as a lock period is set.
@@ -99,7 +101,8 @@ iOS decides whether a background refresh or a suspended Bluetooth connection eve
 
 | Version | Minimum iOS | Build SDK | Status |
 | ------- | ----------- | --------- | ------ |
-| v2.0.1  | iOS 26.4    | iOS 26.4  | Supported |
+| v2.2.0  | iOS 26.4    | iOS 26.4  | Supported |
+| v2.1.0  | iOS 26.4    | iOS 26.4  | Supported |
 | v2.0.0  | iOS 26.4    | iOS 26.4  | Supported |
 | v1.0.4  | iOS 26.4    | iOS 26.4  | Supported |
 

@@ -15,6 +15,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.2.0",
+          "buildVersion": "11",
+          "date": "2026-12-04",
+          "localizedDescription": "The statistics screen is rebuilt around one period at a time - day, week, month, year, custom or all - with a device picker, every number shown at once, a chart you can read by dragging, and a per-device breakdown in each bar. The report image is redrawn at phone width in the current theme with a hero figure, a verdict and a day strip. The ledger now also keeps each observation, so the read log lists real timestamps.",
+          "downloadURL": "https://github.com/jonas7414/iqos_tool_ios_app/releases/download/v2.2.0/iqos_tool-v2.2.0.ipa",
+          "size": 2876665,
+          "minOSVersion": "26.4"
+        },
+        {
           "version": "2.1.0",
           "buildVersion": "10",
           "date": "2026-12-04",
@@ -81,6 +90,13 @@
     }
   ],
   "news": [
+    {
+      "title": "IQ Tool 2.2.0",
+      "identifier": "iq-tool-2.2.0",
+      "caption": "New statistics screen with readable charts, and a shareable report that follows your theme.",
+      "date": "2026-12-04",
+      "tintColor": "0A84FF"
+    },
     {
       "title": "IQ Tool 2.1.0",
       "identifier": "iq-tool-2.1.0",

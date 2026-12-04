@@ -1,352 +1,360 @@
 import Charts
 import SwiftUI
 
-/// The statistics screen: a dimension, a metric, and the numbers that fall out of
-/// them.
+/// One screen that answers: how much, when, against what, and per device.
+///
+/// Order is deliberate — period, range, totals, chart, the touched bar, the density
+/// view, then the conclusions, the device split and finally the raw reads.
 struct StatsView: View {
     @EnvironmentObject private var manager: DeviceManager
 
-    @State private var dimension: UsageDimension = .day
-    @State private var metric: UsageMetric = .sticks
+    @State private var period: StatsPeriod = .week
     @State private var anchor = Date()
-    @State private var deviceScope: String?
+    @State private var customRange: DateInterval?
+    @State private var pinned: StackedBucket?
+    @State private var isPickingDevices = false
+    @State private var isPickingDate = false
 
     private var calendar: Calendar { .current }
 
-    private var interval: DateInterval {
-        dimension.defaultInterval(endingAt: anchor, calendar: calendar)
+    private var deviceIDs: Set<String> {
+        Set(manager.settings.statisticsDeviceIDs)
     }
 
-    private var buckets: [UsageBucket] {
-        manager.buckets(dimension, interval: interval, deviceID: deviceScope)
+    private var selectedDevices: [KnownDevice] {
+        let ids = deviceIDs
+        guard !ids.isEmpty else { return manager.knownDevices }
+        return manager.knownDevices.filter { ids.contains($0.id) }
+    }
+
+    private var deviceLabel: String {
+        if deviceIDs.isEmpty || selectedDevices.count == manager.knownDevices.count {
+            return String(localized: "All")
+        }
+        if selectedDevices.count == 1 {
+            return selectedDevices[0].displayName
+        }
+        return "\(selectedDevices.count) devices"
+    }
+
+    private var range: StatsRange? {
+        manager.statsRange(period: period, anchor: anchor, customRange: customRange)
     }
 
     private var totals: UsageTotals {
-        manager.totals(interval: interval, deviceID: deviceScope)
+        guard let range else { return .zero }
+        return manager.totals(in: range.interval, deviceIDs: deviceIDs)
+    }
+
+    private var previousTotals: UsageTotals? {
+        guard let previous = range?.previous else { return nil }
+        let value = manager.totals(in: previous, deviceIDs: deviceIDs)
+        return value.sticks > 0 ? value : nil
+    }
+
+    private var buckets: [StackedBucket] {
+        guard let range, let dimension = period.dimension else { return [] }
+        return manager.stacked(dimension, in: range.interval, deviceIDs: deviceIDs)
     }
 
     private var insights: UsageQuery.Insights {
-        manager.insights(interval: interval, deviceID: deviceScope)
+        guard let range else { return UsageQuery.Insights() }
+        return manager.insights(in: range.interval, deviceIDs: deviceIDs)
     }
 
-    /// Same length window immediately before this one, for the "vs previous" line.
-    private var previousTotals: UsageTotals {
-        let length = interval.duration
-        let previous = DateInterval(start: interval.start.addingTimeInterval(-length), duration: length)
-        return manager.totals(interval: previous, deviceID: deviceScope)
+    private var average: Double {
+        guard !buckets.isEmpty else { return 0 }
+        return Double(buckets.reduce(0) { $0 + $1.total.sticks }) / Double(buckets.count)
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 14) {
-                    scopePicker
-                    pickers
-                    headlineCard
-                    chartCard
-                    insightsGrid
-                    heatmapCard
-                    if deviceScope == nil, manager.knownDevices.count > 1 {
-                        breakdownCard
+                VStack(spacing: 12) {
+                    StatsHeaderView(
+                        period: $period,
+                        range: range,
+                        totals: totals,
+                        previousTotals: previousTotals,
+                        deviceLabel: deviceLabel,
+                        onStep: step,
+                        onPickDate: { isPickingDate = true },
+                        onPickDevices: { isPickingDevices = true }
+                    )
+
+                    if period.hasChart {
+                        StatsChartCard(
+                            buckets: buckets,
+                            dimension: period.dimension ?? .day,
+                            isPriced: totals.isPriced,
+                            average: average,
+                            bucketLabel: bucketLabel,
+                            axisLabel: axisLabel,
+                            pinned: $pinned
+                        )
+                        if let pinned {
+                            StatsSelectionStrip(
+                                bucket: pinned,
+                                label: bucketLabel(pinned),
+                                isPriced: totals.isPriced,
+                                colors: deviceColors,
+                                onClear: { self.pinned = nil }
+                            )
+                        }
+                    } else {
+                        allTimeCard
                     }
+
+                    miniTrends
+                    rhythmCard
+
+                    if period.hasChart {
+                        StatsHeatmapCard(
+                            period: period,
+                            buckets: buckets,
+                            interval: range?.interval ?? DateInterval(start: anchor, duration: 86_400),
+                            isPriced: totals.isPriced
+                        )
+                    }
+
+                    weekdayCard
+                    deviceSplitCard
                     lifetimeCard
+                    readLogLink
                 }
                 .padding(16)
             }
             .navigationTitle("Statistics")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        shift(-1)
-                    } label: {
-                        Image(systemName: "chevron.left")
-                    }
-                }
-                ToolbarItem(placement: .principal) {
-                    Text(rangeTitle)
-                        .font(.subheadline.weight(.semibold))
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        shift(1)
-                    } label: {
-                        Image(systemName: "chevron.right")
-                    }
-                    .disabled(anchor >= Date())
-                }
-            }
-        }
-    }
-
-    // MARK: - Pickers
-
-    private var scopePicker: some View {
-        ChipPicker(
-            options: [String?.none] + manager.knownDevices.map { Optional($0.id) },
-            title: { id in
-                guard let id else { return String(localized: "All devices") }
-                return manager.knownDevices.first { $0.id == id }?.displayName ?? id
-            },
-            selection: $deviceScope
-        )
-    }
-
-    private var pickers: some View {
-        VStack(spacing: 8) {
-            ChipPicker(
-                options: UsageDimension.allCases,
-                title: { dimensionTitle($0) },
-                selection: $dimension
-            )
-            ChipPicker(
-                options: UsageMetric.allCases,
-                title: { metricTitle($0) },
-                selection: $metric
-            )
-        }
-    }
-
-    // MARK: - Headline
-
-    private var headlineCard: some View {
-        let delta = metric.value(totals) - metric.value(previousTotals)
-        return GlassCard(tint: .metricTint(metric)) {
-            VStack(alignment: .leading, spacing: 10) {
-                SectionHeading(
-                    dimension == .hour ? "Selected day" : "Selected range",
-                    subtitle: deviceScope == nil ? "All devices merged" : "One device"
+            .sheet(isPresented: $isPickingDevices) {
+                StatsDevicePicker(
+                    devices: manager.knownDevices,
+                    selection: Binding(
+                        get: { manager.settings.statisticsDeviceIDs },
+                        set: { manager.settings.statisticsDeviceIDs = $0 }
+                    )
                 )
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(formatted(metric.value(totals), metric: metric))
-                        .font(.system(size: 38, weight: .semibold, design: .rounded).monospacedDigit())
-                        .contentTransition(.numericText())
-                    Text(metricUnit(metric))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    if delta != 0 {
-                        Label(
-                            "\(delta > 0 ? "+" : "")\(formatted(delta, metric: metric))",
-                            systemImage: delta > 0 ? "arrow.up.right" : "arrow.down.right"
-                        )
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(delta > 0 ? .orange : .green)
+            }
+            .sheet(isPresented: $isPickingDate) {
+                datePickerSheet
+            }
+        }
+    }
+
+    // MARK: - Date control
+
+    private var datePickerSheet: some View {
+        NavigationStack {
+            VStack(spacing: 16) {
+                if period.usesRangePicker {
+                    DatePicker(
+                        "From",
+                        selection: Binding(
+                            get: { customRange?.start ?? anchor },
+                            set: { start in
+                                let end = customRange?.end ?? Date()
+                                customRange = DateInterval(start: start, end: max(end, start.addingTimeInterval(86_400)))
+                            }
+                        ),
+                        displayedComponents: .date
+                    )
+                    DatePicker(
+                        "To",
+                        selection: Binding(
+                            get: { customRange?.end.addingTimeInterval(-1) ?? anchor },
+                            set: { end in
+                                let start = customRange?.start ?? anchor
+                                customRange = DateInterval(start: start, end: max(end, start).addingTimeInterval(86_400))
+                            }
+                        ),
+                        displayedComponents: .date
+                    )
+                } else {
+                    DatePicker(
+                        "Pick",
+                        selection: $anchor,
+                        in: ...Date(),
+                        displayedComponents: pickerComponents
+                    )
+                    .datePickerStyle(.graphical)
+                }
+                Spacer()
+            }
+            .padding(16)
+            .navigationTitle("Choose a period")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { isPickingDate = false }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private var pickerComponents: DatePickerComponents {
+        period == .day ? [.date] : [.date]
+    }
+
+    // MARK: - Sections
+
+    private var rhythmCard: some View {
+        let shares = insights
+        return GlassCard {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionHeading("Rhythm", subtitle: "The shape of this period")
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                    cell("Streak", "\(shares.streakDays)", note: "longest \(shares.longestStreakInRange)")
+                    if let best = shares.bestDay {
+                        cell("Busiest day", "\(best.sticks) sticks", note: weekdayName(for: best.dayIdentifier))
+                    } else {
+                        cell("Busiest day", "–", note: "No records yet")
                     }
-                }
-                HStack(spacing: 10) {
-                    MetricTile(title: "Sticks", value: "\(totals.sticks)", icon: "rectangle.portrait.fill", tint: .orange)
-                    MetricTile(title: "Puffs", value: "\(totals.puffs)", icon: "wind", tint: .teal)
-                    MetricTile(title: "Heating", value: heatText(totals), icon: "flame", tint: .purple)
-                }
-                if totals.isPriced {
-                    Text("Spent \(MoneyFormat.compact(totals.spend))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else if totals.sticks > 0 {
-                    Text("No pack price set yet, so money is not counted.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    if let hour = shares.busiestHour {
+                        cell("Busiest hour", "\(String(format: "%02d", hour)):00", note: "\(shares.trackedDays) days with records")
+                    } else {
+                        cell("Busiest hour", "–", note: "No records yet")
+                    }
+                    if let share = shares.weekendShare {
+                        cell("Weekend share", "\(Int((share * 100).rounded()))%", note: "weekend vs weekdays")
+                    } else {
+                        cell("Weekend share", "–", note: "No records yet")
+                    }
+                    if let spacing = shares.averageSpacingHours {
+                        cell("Spacing", String(format: String(localized: "%.1f h"), spacing), note: "estimated from read times")
+                    } else {
+                        cell("Spacing", "–", note: "needs 2+ sticks in a day")
+                    }
+                    if let perDay = shares.packsPerDay, let sticks = shares.sticksPerDay {
+                        cell("Packs per day", String(format: String(localized: "%.2f packs"), perDay), note: String(format: String(localized: "%.1f sticks a day"), sticks))
+                    } else {
+                        cell("Packs per day", "–", note: "No records yet")
+                    }
                 }
             }
         }
     }
 
-    // MARK: - Chart
-
-    private var chartCard: some View {
+    private var miniTrends: some View {
         GlassCard {
             VStack(alignment: .leading, spacing: 10) {
-                SectionHeading(LocalizedStringKey(metricTitle(metric)), subtitle: dimensionSubtitle)
-                Chart(buckets) { bucket in
-                    BarMark(
-                        x: .value("Time", bucket.start, unit: chartUnit),
-                        y: .value(metricTitle(metric), bucket.value(metric)),
-                        width: dimension == .hour ? .fixed(9) : .ratio(0.6)
-                    )
-                    .foregroundStyle(Color.metricTint(metric).gradient)
-                    .cornerRadius(dimension == .hour ? 3 : 5)
-                }
-                .chartXAxis {
-                    AxisMarks(values: .automatic(desiredCount: dimension == .hour ? 6 : 5)) { value in
-                        AxisGridLine().foregroundStyle(.white.opacity(0.08))
-                        AxisValueLabel(format: axisFormat)
-                    }
-                }
-                .chartYAxis {
-                    AxisMarks { value in
-                        AxisGridLine().foregroundStyle(.white.opacity(0.08))
-                        AxisValueLabel {
-                            if let raw = value.as(Double.self) {
-                                Text(formatted(raw, metric: metric))
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-                .frame(height: 180)
-                .animation(.smooth(duration: 0.3), value: buckets)
-
-                if buckets.allSatisfy({ $0.totals.isEmpty }) {
-                    Text("Nothing recorded in this range yet. The app can only record usage while it can reach the device.")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                SectionHeading("All four at once", subtitle: "Puffs, smoking time and spend over the same buckets")
+                trendRow("Puffs", values: buckets.map { Double($0.total.puffs) }, tint: .metric(.puffs))
+                trendRow("Smoking time", values: buckets.map { $0.total.heatingHours * 60 }, tint: .metric(.heatingTime))
+                if totals.isPriced {
+                    trendRow("Spend", values: buckets.map(\.total.spend), tint: .metric(.spend))
                 }
             }
         }
     }
 
-    // MARK: - Insights
+    private func trendRow(_ title: LocalizedStringKey, values: [Double], tint: Color) -> some View {
+        let peak = max(values.max() ?? 0, 1)
+        let total = values.reduce(0, +)
+        return HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.caption)
+                Text(title == "Spend" ? MoneyFormat.compact(total) : formatted(sum: total, title: title))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            .frame(width: 74, alignment: .leading)
 
-    private var insightsGrid: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 10) {
-                MetricTile(
-                    title: "Streak",
-                    value: "\(insights.streakDays) d",
-                    caption: "days in a row",
-                    icon: "flame.fill",
-                    tint: .orange
-                )
-                MetricTile(
-                    title: "Puffs / stick",
-                    value: insights.puffsPerStick.map { String(format: "%.1f", $0) } ?? "–",
-                    caption: insights.trackedDays > 0 ? "\(insights.trackedDays) tracked days" : nil,
-                    icon: "wind",
-                    tint: .teal
-                )
+            GeometryReader { geometry in
+                let step = values.isEmpty ? 0 : geometry.size.width / CGFloat(max(values.count - 1, 1))
+                Path { path in
+                    for (index, value) in values.enumerated() {
+                        let point = CGPoint(
+                            x: CGFloat(index) * step,
+                            y: geometry.size.height * (1 - CGFloat(value / peak))
+                        )
+                        if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                    }
+                }
+                .stroke(tint, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
             }
-            HStack(spacing: 10) {
-                MetricTile(
-                    title: "Time / stick",
-                    value: insights.secondsPerStick.map { "\(Int($0.rounded())) s" } ?? "–",
-                    caption: "heating per stick",
-                    icon: "timer",
-                    tint: .purple
-                )
-                MetricTile(
-                    title: "Busiest hour",
-                    value: insights.busiestHour.map { String(format: "%02d:00", $0) } ?? "–",
-                    caption: insights.bestDay.map { "best day \($0.sticks)" },
-                    icon: "clock",
-                    tint: .indigo
-                )
-            }
+            .frame(height: 26)
         }
     }
 
-    // MARK: - Heat map
+    private func formatted(sum: Double, title: LocalizedStringKey) -> String {
+        if title == "Smoking time" { return String(format: String(localized: "%.0f min"), sum) }
+        return String(format: "%.0f", sum)
+    }
 
-    private var heatmapCard: some View {
-        let profile = UsageQuery.hourProfile(
-            in: interval,
-            deviceID: deviceScope,
-            ledger: manager.ledger,
-            calendar: calendar
-        )
-        let maximum = max(profile.values.map(\.sticks).max() ?? 0, 1)
+    private var weekdayCard: some View {
+        let profile = weekdayProfile
+        let peak = max(profile.map(\.value).max() ?? 0, 1)
         return GlassCard {
             VStack(alignment: .leading, spacing: 10) {
-                SectionHeading("When you smoke", subtitle: "Hour of day, darker is more")
-                HStack(alignment: .bottom, spacing: 3) {
-                    ForEach(0..<24, id: \.self) { hour in
-                        let sticks = profile[hour]?.sticks ?? 0
-                        let intensity = Double(sticks) / Double(maximum)
-                        RoundedRectangle(cornerRadius: 3, style: .continuous)
-                            .fill(Color.metricTint(.sticks).opacity(sticks == 0 ? 0.08 : 0.25 + intensity * 0.75))
-                            .frame(height: 18 + intensity * 46)
-                            .overlay(alignment: .bottom) {
-                                if hour % 6 == 0 {
-                                    Text(String(format: "%02d", hour))
-                                        .font(.system(size: 8))
-                                        .foregroundStyle(.secondary)
-                                        .offset(y: 12)
-                                }
-                            }
+                SectionHeading("Weekday distribution", subtitle: "Which days carry the most")
+                HStack(alignment: .bottom, spacing: 6) {
+                    ForEach(Array(profile.enumerated()), id: \.offset) { _, entry in
+                        VStack(spacing: 3) {
+                            RoundedRectangle(cornerRadius: 3)
+                                .fill(Color.metric(.sticks).opacity(entry.value > 0 ? 0.85 : 0.12))
+                                .frame(height: max(6, 44 * entry.value / peak))
+                            Text(entry.label).font(.system(size: 8)).foregroundStyle(.tertiary)
+                        }
+                        .frame(maxWidth: .infinity)
                     }
                 }
-                .frame(height: 76, alignment: .bottom)
-                .padding(.bottom, 10)
             }
         }
     }
 
-    // MARK: - Breakdown
-
-    private var breakdownCard: some View {
-        let rows = UsageQuery.totalsByDevice(in: interval, ledger: manager.ledger, calendar: calendar)
+    private var deviceSplitCard: some View {
+        let rows = UsageQuery.totalsByDevice(
+            in: range?.interval ?? DateInterval(start: anchor, duration: 0),
+            ledger: manager.ledger
+        ).filter { deviceIDs.isEmpty || deviceIDs.contains($0.device.id) }
+        let peak = max(rows.map { $0.totals.sticks }.max() ?? 0, 1)
         return GlassCard {
             VStack(alignment: .leading, spacing: 10) {
-                SectionHeading("Per device")
-                ForEach(rows, id: \.device.id) { row in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(row.device.name).font(.subheadline)
-                            Text("\(row.totals.sticks) sticks · \(row.totals.puffs) puffs")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        if totals.sticks > 0 {
-                            Text("\(Int(Double(row.totals.sticks) / Double(totals.sticks) * 100))%")
-                                .font(.subheadline.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    /// The device's own lifetime counters, next to what this app could attribute to
-    /// a period.
-    ///
-    /// The range filter above decides what the app recorded; these numbers do not
-    /// follow it, because the device only ever reports one running total. Showing
-    /// both is the honest picture: "everything this device ever did" and "what this
-    /// period holds".
-    private var lifetimeCard: some View {
-        let rows = UsageQuery.lifetime(in: manager.ledger, deviceID: deviceScope)
-        let totalSticks = rows.reduce(0) { $0 + ($1.counters?.sticks ?? 0) }
-        return GlassCard(tint: .purple) {
-            VStack(alignment: .leading, spacing: 12) {
-                SectionHeading(
-                    "Lifetime totals",
-                    subtitle: "Counted by the device from new, so it includes time before the app"
-                )
+                SectionHeading("Per device", subtitle: "What each device used in this range")
                 if rows.isEmpty {
-                    Text("No lifetime counters yet. They arrive with the first successful read.")
+                    Text("No devices to show.").font(.footnote).foregroundStyle(.secondary)
+                }
+                ForEach(Array(rows.enumerated()), id: \.element.device.id) { index, row in
+                    HStack(spacing: 8) {
+                        Circle().fill(Color.seriesColor(index)).frame(width: 7, height: 7)
+                        Text(verbatim: row.device.name).font(.subheadline)
+                        Spacer()
+                        Text("\(row.totals.sticks) sticks · \(row.totals.puffs) puffs")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    GeometryReader { geometry in
+                        RoundedRectangle(cornerRadius: 3)
+                            .fill(Color.seriesColor(index).opacity(0.7))
+                            .frame(width: geometry.size.width * CGFloat(Double(row.totals.sticks) / Double(peak)))
+                    }
+                    .frame(height: 5)
+                }
+            }
+        }
+    }
+
+    private var lifetimeCard: some View {
+        let rows = UsageQuery.lifetime(in: manager.ledger, deviceID: deviceIDs.count == 1 ? deviceIDs.first : nil)
+            .filter { deviceIDs.isEmpty || deviceIDs.contains($0.device.id) }
+        return GlassCard(tint: .purple) {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionHeading("Lifetime totals", subtitle: "Counted by the device itself since it was made")
+                if rows.isEmpty {
+                    Text("No lifetime counters yet. They appear after the first successful read.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
                 ForEach(rows) { row in
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text(verbatim: row.device.name).font(.subheadline)
-                            Spacer()
-                            if let counters = row.counters {
-                                Text("\(counters.sticks) sticks")
-                                    .font(.subheadline.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
+                    HStack {
+                        Text(verbatim: row.device.name).font(.subheadline)
+                        Spacer()
                         if let counters = row.counters {
-                            Text(
-                                "\(counters.puffs) puffs · \(String(format: "%.1f", Double(counters.heatingSeconds) / 3600)) h heating"
-                            )
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            if totalSticks > 0, rows.count > 1 {
-                                ProgressView(value: Double(counters.sticks), total: Double(totalSticks))
-                                    .tint(.purple)
-                            }
-                            Text("This app watched \(row.recorded.sticks) sticks and \(row.recorded.puffs) puffs grow.")
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
-                        } else {
-                            Text("Not read yet")
-                                .font(.caption2)
+                            Text("\(counters.sticks) sticks · \(counters.puffs) puffs · \(String(format: "%.0f", Double(counters.heatingSeconds) / 3600)) h")
+                                .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
+                        } else {
+                            Text("not read yet").font(.caption2).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -354,92 +362,150 @@ struct StatsView: View {
         }
     }
 
-    // MARK: - Helpers
-
-    private func shift(_ direction: Int) {
-        let component = dimension.calendarComponent
-        let step = dimension == .hour ? 1 : (dimension == .day ? 1 : 1)
-        guard let moved = calendar.date(byAdding: component, value: direction * step, to: anchor) else { return }
-        anchor = min(moved, Date())
+    private var readLogLink: some View {
+        let reads = readsInRange
+        return NavigationLink {
+            ReadLogView(
+                devices: selectedDevices.map { ReadLogView.KnownDevicesRow(id: $0.id, name: $0.displayName) },
+                reads: reads,
+                rangeTitle: range.map(rangeDescription) ?? "All",
+                isPriced: totals.isPriced
+            )
+        } label: {
+            GlassCard {
+                HStack {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Read log").font(.subheadline.weight(.semibold))
+                        Text("\(reads.count) reads · by the time they happened")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                }
+            }
+        }
+        .buttonStyle(.plain)
     }
 
-    private var chartUnit: Calendar.Component {
-        dimension == .hour ? .hour : dimension.calendarComponent
-    }
-
-    private var axisFormat: Date.FormatStyle {
-        switch dimension {
-        case .hour: return .dateTime.hour()
-        case .day: return .dateTime.month(.defaultDigits).day()
-        case .week: return .dateTime.month(.defaultDigits).day()
-        case .month: return .dateTime.month(.abbreviated)
-        case .year: return .dateTime.year()
+    private var allTimeCard: some View {
+        GlassCard(tint: .purple) {
+            VStack(alignment: .leading, spacing: 8) {
+                SectionHeading("All records", subtitle: "Across devices, from the first record")
+                Text("The lifetime view has no comparable time axis, so there is no chart. The lifetime totals and the read log below cover everything.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                if let first = range?.interval.start {
+                    Text("First record: \(first.formatted(date: .long, time: .omitted))")
+                        .font(.caption)
+                }
+            }
         }
     }
 
-    private var rangeTitle: String {
-        switch dimension {
-        case .hour:
-            return interval.start.formatted(date: .abbreviated, time: .omitted)
-        case .day, .week:
-            return "\(interval.start.formatted(date: .abbreviated, time: .omitted)) – \(interval.end.addingTimeInterval(-1).formatted(date: .abbreviated, time: .omitted))"
-        case .month:
-            return interval.start.formatted(.dateTime.year().month(.wide))
+    // MARK: - Derived
+
+    private var readsInRange: [UsageQuery.ReadRow] {
+        guard let range else { return [] }
+        return manager.reads(in: range.interval, deviceIDs: deviceIDs)
+    }
+
+    private var deviceColors: [String: Color] {
+        var map: [String: Color] = [:]
+        for (index, device) in selectedDevices.enumerated() {
+            map[device.displayName] = Color.seriesColor(index)
+        }
+        return map
+    }
+
+    private struct WeekdayEntry {
+        let label: String
+        let value: Double
+    }
+
+    /// Sunday-first weekday initials from the current locale, so the axis is not
+    /// hard-coded to one language.
+    private func weekdayLetters() -> [Int: String] {
+        var letters: [Int: String] = [:]
+        var calendar = Calendar.current
+        calendar.firstWeekday = 1
+        let symbols = calendar.veryShortStandaloneWeekdaySymbols
+        for (index, symbol) in symbols.enumerated() {
+            letters[index + 1] = symbol
+        }
+        return letters
+    }
+
+    private var weekdayProfile: [WeekdayEntry] {
+        // Average per weekday, so a month with five Mondays is not inflated.
+        var sums: [Int: Double] = [:]
+        var counts: [Int: Int] = [:]
+        guard let range else { return [] }
+        for bucket in manager.stacked(.day, in: range.interval, deviceIDs: deviceIDs) {
+            let weekday = calendar.component(.weekday, from: bucket.start)
+            sums[weekday, default: 0] += Double(bucket.total.sticks)
+            counts[weekday, default: 0] += 1
+        }
+        let labels: [Int: String] = weekdayLetters()
+        let first = calendar.firstWeekday
+        return (0..<7).map { offset in
+            let weekday = (first - 1 + offset) % 7 + 1
+            let count = counts[weekday] ?? 0
+            return WeekdayEntry(
+                label: labels[weekday] ?? "?",
+                value: count > 0 ? (sums[weekday] ?? 0) / Double(count) : 0
+            )
+        }
+    }
+
+    private func bucketLabel(_ bucket: StackedBucket) -> String {
+        switch period {
+        case .day:
+            return bucket.start.formatted(date: .omitted, time: .shortened)
+        case .week, .month, .custom:
+            return bucket.start.formatted(.dateTime.month().day().weekday(.abbreviated))
         case .year:
-            return "\(Calendar.current.component(.year, from: interval.start))"
+            return bucket.start.formatted(.dateTime.year().month(.wide))
+        case .all:
+            return bucket.start.formatted(date: .abbreviated, time: .omitted)
         }
     }
 
-    private var dimensionSubtitle: LocalizedStringKey {
-        switch dimension {
-        case .hour: return "Per hour"
-        case .day: return "Per day"
-        case .week: return "Per week"
-        case .month: return "Per month"
-        case .year: return "Per year"
+    private func axisLabel(_ date: Date) -> String {
+        switch period.dimension {
+        case .hour: return date.formatted(.dateTime.hour())
+        case .month: return date.formatted(.dateTime.month(.narrow))
+        default: return date.formatted(.dateTime.month(.defaultDigits).day())
         }
     }
 
-    private func dimensionTitle(_ dimension: UsageDimension) -> String {
-        switch dimension {
-        case .hour: return String(localized: "Hour")
-        case .day: return String(localized: "Day")
-        case .week: return String(localized: "Week")
-        case .month: return String(localized: "Month")
-        case .year: return String(localized: "Year")
-        }
+    private func rangeDescription(_ range: StatsRange) -> String {
+        let start = range.interval.start.formatted(date: .abbreviated, time: .omitted)
+        let end = range.interval.end.addingTimeInterval(-1).formatted(date: .abbreviated, time: .omitted)
+        return "\(start) – \(end)"
     }
 
-    private func metricTitle(_ metric: UsageMetric) -> String {
-        switch metric {
-        case .sticks: return String(localized: "Sticks")
-        case .puffs: return String(localized: "Puffs")
-        case .heatingTime: return String(localized: "Heating time")
-        case .spend: return String(localized: "Spend")
-        }
+    private func weekdayName(for identifier: String) -> String {
+        guard let date = calendar.date(fromUsageDay: identifier) else { return identifier }
+        return date.formatted(.dateTime.weekday(.wide))
     }
 
-    private func metricUnit(_ metric: UsageMetric) -> String {
-        switch metric {
-        case .sticks: return String(localized: "sticks")
-        case .puffs: return String(localized: "puffs")
-        case .heatingTime: return String(localized: "hours")
-        case .spend: return ""
+    private func cell(_ title: LocalizedStringKey, _ value: String, note: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption2).foregroundStyle(.secondary)
+            Text(value).font(.headline.monospacedDigit())
+            Text(note).font(.system(size: 9)).foregroundStyle(.tertiary)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(8)
+        .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 10))
     }
 
-    private func formatted(_ value: Double, metric: UsageMetric) -> String {
-        switch metric {
-        case .spend: return MoneyFormat.compact(value)
-        case .heatingTime: return String(format: "%.1f", value)
-        default: return "\(Int(value.rounded()))"
-        }
-    }
-
-    private func heatText(_ totals: UsageTotals) -> String {
-        if totals.heatingSeconds >= 3600 {
-            return String(format: "%.1f h", totals.heatingHours)
-        }
-        return "\(totals.heatingSeconds / 60) min"
+    private func step(_ direction: Int) {
+        guard let current = range else { return }
+        let moved = current.stepped(by: direction)
+        anchor = moved.interval.start
+        if period == .custom { customRange = moved.interval }
+        pinned = nil
     }
 }

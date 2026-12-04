@@ -177,8 +177,8 @@ final class DeviceManager: ObservableObject {
         pendingActions = pendingStore.removeAll(for: id)
         healthLockStore.remove(deviceID: id)
         knownDevices = deviceStore.remove(id: id)
-        if settings.statisticsDeviceID == id {
-            settings.statisticsDeviceID = nil
+        if settings.statisticsDeviceIDs.contains(id) {
+            settings.statisticsDeviceIDs.removeAll { $0 == id }
         }
         log(.info, "Removed device", deviceID: nil)
     }
@@ -585,6 +585,36 @@ final class DeviceManager: ObservableObject {
 
     func totals(interval: DateInterval, deviceID: String?) -> UsageTotals {
         UsageQuery.totals(in: interval, deviceID: deviceID, ledger: ledger)
+    }
+
+    // MARK: - Multi-device queries for the statistics screen
+
+    func totals(in interval: DateInterval, deviceIDs: Set<String>) -> UsageTotals {
+        UsageQuery.totals(in: interval, deviceIDs: deviceIDs, ledger: ledger)
+    }
+
+    func stacked(
+        _ dimension: UsageDimension,
+        in interval: DateInterval,
+        deviceIDs: Set<String>
+    ) -> [StackedBucket] {
+        UsageQuery.stackedBuckets(dimension, in: interval, deviceIDs: deviceIDs, ledger: ledger)
+    }
+
+    func insights(in interval: DateInterval, deviceIDs: Set<String>) -> UsageQuery.Insights {
+        UsageQuery.insights(
+            in: interval,
+            deviceIDs: deviceIDs,
+            ledger: ledger
+        )
+    }
+
+    func reads(in interval: DateInterval, deviceIDs: Set<String>) -> [UsageQuery.ReadRow] {
+        UsageQuery.reads(in: interval, deviceIDs: deviceIDs, ledger: ledger)
+    }
+
+    func statsRange(period: StatsPeriod, anchor: Date, customRange: DateInterval?) -> StatsRange? {
+        StatsRange.make(period: period, anchor: anchor, customRange: customRange, ledger: ledger)
     }
 
     func buckets(

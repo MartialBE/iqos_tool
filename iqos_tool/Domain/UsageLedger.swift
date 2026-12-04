@@ -24,6 +24,17 @@ struct DayRecord: Codable, Equatable, Sendable {
     var isEmpty: Bool { totals.isEmpty }
 }
 
+/// One observation: the app connected, read the lifetime counters, and this is what
+/// had grown since the previous read.
+///
+/// The day records aggregate these into hours; keeping the observation itself is
+/// what lets the detail screen show a real timestamp instead of an hour bucket.
+struct ReadEntry: Codable, Equatable, Sendable, Identifiable {
+    var id = UUID()
+    var date: Date
+    var delta: UsageTotals
+}
+
 /// Everything recorded for one device.
 struct DeviceLedger: Codable, Equatable, Sendable {
     /// Stable across launches: the peripheral UUID on iOS, or the serial number
@@ -37,6 +48,8 @@ struct DeviceLedger: Codable, Equatable, Sendable {
     var lastReadAt: Date?
     /// Keyed by `yyyy-m-d` so entries survive timezone-safe archiving.
     var days: [String: DayRecord]
+    /// Newest first, capped. Only reads that observed growth are kept.
+    var reads: [ReadEntry]
 
     init(
         id: String,
@@ -45,7 +58,8 @@ struct DeviceLedger: Codable, Equatable, Sendable {
         serialNumber: String? = nil,
         lastCounters: LifetimeCounters? = nil,
         lastReadAt: Date? = nil,
-        days: [String: DayRecord] = [:]
+        days: [String: DayRecord] = [:],
+        reads: [ReadEntry] = []
     ) {
         self.id = id
         self.name = name
@@ -54,10 +68,11 @@ struct DeviceLedger: Codable, Equatable, Sendable {
         self.lastCounters = lastCounters
         self.lastReadAt = lastReadAt
         self.days = days
+        self.reads = reads
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, model, serialNumber, lastCounters, lastReadAt, days
+        case id, name, model, serialNumber, lastCounters, lastReadAt, days, reads
     }
 
     init(from decoder: Decoder) throws {
@@ -69,7 +84,12 @@ struct DeviceLedger: Codable, Equatable, Sendable {
         lastCounters = try container.decodeIfPresent(LifetimeCounters.self, forKey: .lastCounters)
         lastReadAt = try container.decodeIfPresent(Date.self, forKey: .lastReadAt)
         days = try container.decodeIfPresent([String: DayRecord].self, forKey: .days) ?? [:]
+        reads = try container.decodeIfPresent([ReadEntry].self, forKey: .reads) ?? []
     }
+
+    /// How many observations to keep per device. A year of hourly use is a few
+    /// thousand rows; this keeps the file small while covering the detail screen.
+    static let readCapacity = 1_500
 
     var totals: UsageTotals {
         days.values.reduce(.zero) { $0 + $1.totals }
@@ -78,7 +98,7 @@ struct DeviceLedger: Codable, Equatable, Sendable {
 
 /// The whole usage database: one entry per device, merged on demand.
 struct UsageLedger: Codable, Equatable, Sendable {
-    static let currentVersion = 2
+    static let currentVersion = 3
 
     var version: Int
     var devices: [DeviceLedger]
@@ -162,6 +182,12 @@ struct UsageLedger: Codable, Equatable, Sendable {
             var record = ledger.days[day] ?? DayRecord()
             record.add(delta, hour: hour)
             ledger.days[day] = record
+            // The same numbers, kept with the moment they were observed: the day
+            // record can only say "this hour", the detail screen needs the instant.
+            ledger.reads.insert(ReadEntry(date: date, delta: delta), at: 0)
+            if ledger.reads.count > DeviceLedger.readCapacity {
+                ledger.reads.removeLast(ledger.reads.count - DeviceLedger.readCapacity)
+            }
             prune(&ledger, date: date, calendar: calendar)
         }
 
@@ -220,6 +246,7 @@ struct UsageLedger: Codable, Equatable, Sendable {
             guard let parsed = calendar.date(fromUsageDay: key) else { return false }
             return parsed >= minimum
         }
+        device.reads.removeAll { $0.date < minimum }
     }
 }
 

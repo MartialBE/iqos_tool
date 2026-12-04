@@ -1,39 +1,266 @@
-import Charts
 import SwiftUI
 
-/// Builds a shareable picture of a period: the numbers, a chart and the device
-/// breakdown, rendered with `ImageRenderer` so it can leave the app as one image.
-struct ReportView: View {
-    @EnvironmentObject private var manager: DeviceManager
+/// The shareable picture of a period.
+///
+/// Sized at phone width (390 pt, so 1170 px at 3×) because that is what a chat or a
+/// feed shows it at: anything wider is shrunk and the type becomes unreadable. It
+/// follows the app's current appearance instead of forcing dark.
+struct ReportCardView: View {
+    let range: StatsRange
+    let totals: UsageTotals
+    let previousTotals: UsageTotals
+    let insights: UsageQuery.Insights
+    let dayBuckets: [StackedBucket]
+    let deviceRows: [(device: DeviceLedger, totals: UsageTotals)]
+    let healthLockMinutes: Int?
+    let days: Int
 
-    private enum Range: String, CaseIterable, Identifiable {
-        case thisMonth
-        case thisYear
-        case custom
+    static let width: CGFloat = 390
 
-        var id: String { rawValue }
+    private var comparison: Double? {
+        guard previousTotals.sticks > 0 else { return nil }
+        return (Double(totals.sticks) - Double(previousTotals.sticks)) / Double(previousTotals.sticks)
     }
 
-    @State private var range: Range = .thisMonth
-    @State private var customStart = Calendar.current.date(byAdding: .day, value: -30, to: Date()) ?? Date()
-    @State private var customEnd = Date()
+    private var tint: Color {
+        guard let comparison else { return .secondary }
+        if comparison > 0.02 { return .orange }
+        if comparison < -0.02 { return .green }
+        return .secondary
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            header
+            hero
+            calendarStrip
+            costBlock
+            if let healthLockMinutes {
+                lockBlock(healthLockMinutes)
+            }
+            footer
+        }
+        .padding(22)
+        .frame(width: Self.width, alignment: .leading)
+        .background(cardBackground)
+        .clipShape(.rect(cornerRadius: 26))
+    }
+
+    // MARK: - Pieces
+
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("IQ Tool")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text(rangeTitle)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            if let comparison {
+                Text("\(comparison >= 0 ? "+" : "")\(Int((comparison * 100).rounded()))%")
+                    .font(.footnote.weight(.bold).monospacedDigit())
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(tint.opacity(0.16), in: .capsule)
+                    .foregroundStyle(tint)
+            }
+        }
+    }
+
+    private var hero: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("\(totals.sticks)")
+                    .font(.system(size: 84, weight: .heavy, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.primary)
+                Text("sticks")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            Text(verdict)
+                .font(.headline)
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var verdict: String {
+        let perDay = days > 0 ? Double(totals.sticks) / Double(days) : 0
+        let base = String(format: String(localized: "%.1f sticks a day on average"), perDay)
+        guard let comparison else { return base + "." }
+        let delta = totals.sticks - previousTotals.sticks
+        if delta == 0 {
+            return base + String(localized: ", the same as last period.")
+        }
+        let direction = delta > 0 ? String(localized: "more") : String(localized: "fewer")
+        return base + String(
+            format: String(localized: ", %lld %@ than last period."),
+            abs(delta),
+            direction
+        )
+    }
+
+    /// Six weeks of days at most: a year of cells would be an unreadable hairbrush.
+    private var recentDays: [StackedBucket] {
+        Array(dayBuckets.suffix(42))
+    }
+
+    private var calendarStrip: some View {
+        let peak = max(recentDays.map { $0.total.sticks }.max() ?? 0, 1)
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("Every day")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 4) {
+                ForEach(recentDays) { bucket in
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(Color.orange.opacity(0.12 + 0.88 * min(Double(bucket.total.sticks) / Double(peak), 1)))
+                        .frame(height: 18)
+                }
+            }
+        }
+    }
+
+    private var costBlock: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("What it costs")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+            row("Smoking time", String(format: String(localized: "%.1f h"), totals.heatingHours))
+            if totals.isPriced {
+                row("Spend", MoneyFormat.string(totals.spend))
+            }
+            if let best = insights.bestDay {
+                row("Busiest day", "\(best.sticks) sticks · \(weekdayName(best.dayIdentifier))")
+            }
+            if let hour = insights.busiestHour {
+                row("Most often at", "\(String(format: "%02d", hour)):00 · \(periodName(hour))")
+            }
+            if let packs = insights.packsPerDay {
+                row("Packs per day", String(format: String(localized: "%.2f packs"), packs))
+            }
+            if let share = insights.weekendShare, share > 0 {
+                row("Weekend share", "\(Int((share * 100).rounded()))%")
+            }
+        }
+    }
+
+    private func lockBlock(_ minutes: Int) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "lock.shield.fill")
+                .foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Locked for \(minutes) minutes after each stick")
+                    .font(.footnote.weight(.semibold))
+                Text("Numbers come from the device's own counters")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding(12)
+        .background(Color.orange.opacity(0.12), in: .rect(cornerRadius: 14))
+    }
+
+    private var footer: some View {
+        HStack {
+            Text("IQ Tool · \(Date().formatted(date: .abbreviated, time: .omitted))")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+            Spacer()
+            if let device = deviceRows.first, deviceRows.count == 1 {
+                Text(verbatim: device.device.name)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            } else if deviceRows.count > 1 {
+                Text("\(deviceRows.count) devices")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+    }
+
+    private var cardBackground: some View {
+        RoundedRectangle(cornerRadius: 26)
+            .fill(.background)
+            .overlay(
+                RoundedRectangle(cornerRadius: 26)
+                    .strokeBorder(.primary.opacity(0.08))
+            )
+    }
+
+    // MARK: - Helpers
+
+    private func row(_ title: LocalizedStringKey, _ value: String) -> some View {
+        HStack {
+            Text(title).font(.subheadline)
+            Spacer()
+            Text(value).font(.subheadline.weight(.semibold).monospacedDigit())
+        }
+    }
+
+    private var rangeTitle: String {
+        let start = range.interval.start.formatted(date: .abbreviated, time: .omitted)
+        let end = range.interval.end.addingTimeInterval(-1).formatted(date: .abbreviated, time: .omitted)
+        switch range.period {
+        case .day: return start
+        case .year: return range.interval.start.formatted(.dateTime.year())
+        case .all: return "All records"
+        default: return "\(start) – \(end)"
+        }
+    }
+
+    private func weekdayName(_ identifier: String) -> String {
+        guard let date = Calendar.current.date(fromUsageDay: identifier) else { return identifier }
+        return date.formatted(.dateTime.weekday(.wide))
+    }
+
+    private func periodName(_ hour: Int) -> String {
+        switch hour {
+        case 0..<5: return "late night"
+        case 5..<11: return "morning"
+        case 11..<14: return "midday"
+        case 14..<18: return "afternoon"
+        case 18..<22: return "evening"
+        default: return "late night"
+        }
+    }
+}
+
+/// Picks the range, then renders and shares the card above.
+struct ReportView: View {
+    @EnvironmentObject private var manager: DeviceManager
+    @Environment(\.colorScheme) private var colorScheme
+
+    @State private var period: StatsPeriod = .month
+    @State private var anchor = Date()
     @State private var rendered: UIImage?
     @State private var isSharing = false
     @State private var isRendering = false
 
-    private var interval: DateInterval {
-        let calendar = Calendar.current
-        switch range {
-        case .thisMonth:
-            return calendar.dateInterval(of: .month, for: Date()) ?? DateInterval(start: Date(), duration: 86_400)
-        case .thisYear:
-            return calendar.dateInterval(of: .year, for: Date()) ?? DateInterval(start: Date(), duration: 86_400 * 365)
-        case .custom:
-            let start = calendar.startOfDay(for: min(customStart, customEnd))
-            let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: max(customStart, customEnd)))
-                ?? customEnd
-            return DateInterval(start: start, end: end)
+    private var range: StatsRange? {
+        manager.statsRange(period: period, anchor: anchor, customRange: nil)
+    }
+
+    private var totals: UsageTotals {
+        guard let range else { return .zero }
+        return manager.totals(in: range.interval, deviceIDs: [])
+    }
+
+    private var previousTotals: UsageTotals {
+        guard let previous = range?.previous else { return .zero }
+        return manager.totals(in: previous, deviceIDs: [])
+    }
+
+    private var days: Int {
+        guard let range, let count = Calendar.current.dateComponents([.day], from: range.interval.start, to: range.interval.end).day else {
+            return 0
         }
+        return max(count, 1)
     }
 
     var body: some View {
@@ -41,8 +268,20 @@ struct ReportView: View {
             ScrollView {
                 VStack(spacing: 14) {
                     pickers
-                    ReportCardView(interval: interval, manager: manager)
-                        .clipShape(.rect(cornerRadius: 24))
+                    if let range {
+                        ReportCardView(
+                            range: range,
+                            totals: totals,
+                            previousTotals: previousTotals,
+                            insights: manager.insights(in: range.interval, deviceIDs: []),
+                            dayBuckets: manager.stacked(.day, in: range.interval, deviceIDs: []),
+                            deviceRows: UsageQuery.totalsByDevice(in: range.interval, ledger: manager.ledger),
+                            healthLockMinutes: manager.settings.healthLockEnabled ? manager.settings.healthLockMinutes : nil,
+                            days: days
+                        )
+                        .shadow(color: .black.opacity(0.12), radius: 18, y: 8)
+                        .frame(maxWidth: .infinity)
+                    }
                     shareCard
                 }
                 .padding(16)
@@ -59,20 +298,31 @@ struct ReportView: View {
     private var pickers: some View {
         GlassCard {
             VStack(alignment: .leading, spacing: 10) {
-                ChipPicker(
-                    options: Range.allCases,
-                    title: { rangeTitle($0) },
-                    selection: $range
-                )
-                if range == .custom {
-                    DatePicker("From", selection: $customStart, displayedComponents: .date)
-                        .font(.footnote)
-                    DatePicker("To", selection: $customEnd, displayedComponents: .date)
-                        .font(.footnote)
+                SectionHeading("Which range to share", subtitle: "The image follows the current light or dark appearance")
+                HStack(spacing: 8) {
+                    ForEach([StatsPeriod.week, .month, .year]) { candidate in
+                        let active = candidate == period
+                        Button {
+                            period = candidate
+                            anchor = Date()
+                        } label: {
+                            Text(label(candidate))
+                                .font(.subheadline.weight(active ? .semibold : .regular))
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 6)
+                                .background(
+                                    active ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.06),
+                                    in: .capsule
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Spacer()
+                    Button { step(-1) } label: { Image(systemName: "chevron.left") }
+                        .buttonStyle(.glass)
+                    Button { step(1) } label: { Image(systemName: "chevron.right") }
+                        .buttonStyle(.glass)
                 }
-                Text("\(interval.start.formatted(date: .abbreviated, time: .omitted)) – \(interval.end.addingTimeInterval(-1).formatted(date: .abbreviated, time: .omitted))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -80,160 +330,56 @@ struct ReportView: View {
     private var shareCard: some View {
         GlassCard {
             VStack(alignment: .leading, spacing: 10) {
-                SectionHeading("Share as picture", subtitle: "One image with the numbers and the chart")
-                HStack(spacing: 10) {
-                    Button {
-                        render(tint: .black)
-                    } label: {
-                        Text(isRendering ? "Rendering…" : "Share").frame(maxWidth: .infinity)
+                SectionHeading("Share", subtitle: "390 pt wide, exactly a phone screen")
+                Button {
+                    render()
+                } label: {
+                    HStack {
+                        if isRendering { ProgressView() } else { Image(systemName: "square.and.arrow.up") }
+                        Text(isRendering ? "Rendering…" : "Render and share")
                     }
-                    .buttonStyle(.glassProminent)
-                    .disabled(isRendering)
-                    Text("Renders off-screen, so it works without a screenshot.")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity)
                 }
+                .buttonStyle(.glass)
+                .disabled(isRendering)
             }
         }
     }
 
-    private func rangeTitle(_ range: Range) -> String {
-        switch range {
-        case .thisMonth: return String(localized: "This month")
-        case .thisYear: return String(localized: "This year")
-        case .custom: return String(localized: "Custom")
+    private func label(_ period: StatsPeriod) -> LocalizedStringKey {
+        switch period {
+        case .week: return "Week"
+        case .month: return "Month"
+        case .year: return "Year"
+        default: return "Month"
         }
     }
 
+    private func step(_ direction: Int) {
+        guard let range else { return }
+        anchor = range.stepped(by: direction).interval.start
+    }
+
     @MainActor
-    private func render(tint: Color) {
+    private func render() {
+        guard let range else { return }
         isRendering = true
-        let view = ReportCardView(interval: interval, manager: manager)
-            .frame(width: 900)
-            .environment(\.colorScheme, .dark)
-            .background(Color(white: 0.07))
-        let renderer = ImageRenderer(content: view)
+        let card = ReportCardView(
+            range: range,
+            totals: totals,
+            previousTotals: previousTotals,
+            insights: manager.insights(in: range.interval, deviceIDs: []),
+            dayBuckets: manager.stacked(.day, in: range.interval, deviceIDs: []),
+            deviceRows: UsageQuery.totalsByDevice(in: range.interval, ledger: manager.ledger),
+            healthLockMinutes: manager.settings.healthLockEnabled ? manager.settings.healthLockMinutes : nil,
+            days: days
+        )
+        .environment(\.colorScheme, colorScheme)
+
+        let renderer = ImageRenderer(content: card)
         renderer.scale = 3
         rendered = renderer.uiImage
         isRendering = false
         if rendered != nil { isSharing = true }
     }
 }
-
-/// The report itself, shared by the preview and the renderer.
-struct ReportCardView: View {
-    let interval: DateInterval
-    @ObservedObject var manager: DeviceManager
-
-    private var totals: UsageTotals {
-        manager.totals(interval: interval, deviceID: nil)
-    }
-
-    private var buckets: [UsageBucket] {
-        let days = Calendar.current.dateComponents([.day], from: interval.start, to: interval.end).day ?? 0
-        let dimension: UsageDimension = days > 62 ? .week : .day
-        return manager.buckets(dimension, interval: interval, deviceID: nil)
-    }
-
-    private var insights: UsageQuery.Insights {
-        manager.insights(interval: interval, deviceID: nil)
-    }
-
-    private var deviceRows: [(device: DeviceLedger, totals: UsageTotals)] {
-        UsageQuery.totalsByDevice(in: interval, ledger: manager.ledger)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("IQ Tool report")
-                    .font(.title2.weight(.semibold))
-                Text("\(interval.start.formatted(date: .abbreviated, time: .omitted)) – \(interval.end.addingTimeInterval(-1).formatted(date: .abbreviated, time: .omitted))")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-
-            HStack(spacing: 10) {
-                reportTile("Sticks", "\(totals.sticks)")
-                reportTile("Puffs", "\(totals.puffs)")
-                reportTile("Heating", String(format: "%.1f h", totals.heatingHours))
-                if totals.isPriced {
-                    reportTile("Spend", MoneyFormat.compact(totals.spend))
-                }
-            }
-
-            Chart(buckets) { bucket in
-                BarMark(
-                    x: .value("Time", bucket.start, unit: .day),
-                    y: .value("Sticks", Double(bucket.totals.sticks))
-                )
-                .foregroundStyle(Color.orange.gradient)
-                .cornerRadius(4)
-            }
-            .chartXAxis {
-                AxisMarks(values: .automatic(desiredCount: 6))
-            }
-            .frame(height: 200)
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Highlights")
-                    .font(.subheadline.weight(.semibold))
-                highlight("Puffs per stick", insights.puffsPerStick.map { String(format: "%.1f", $0) } ?? "–")
-                highlight("Average heating per stick", insights.secondsPerStick.map { "\(Int($0.rounded())) s" } ?? "–")
-                highlight("Best day", insights.bestDay.map { "\($0.dayIdentifier) · \($0.sticks)" } ?? "–")
-                highlight("Streak", "\(insights.streakDays) days")
-                highlight("Busiest hour", insights.busiestHour.map { String(format: "%02d:00", $0) } ?? "–")
-                highlight("Tracked days", "\(insights.trackedDays)")
-            }
-
-            if deviceRows.count > 1 {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Devices")
-                        .font(.subheadline.weight(.semibold))
-                    ForEach(deviceRows, id: \.device.id) { row in
-                        HStack {
-                            Text(verbatim: row.device.name).font(.footnote)
-                            Spacer()
-                            Text("\(row.totals.sticks) sticks · \(row.totals.puffs) puffs")
-                                .font(.footnote.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            }
-
-            Text("Recorded by IQ Tool from the device's lifetime counters. Usage between reads is attributed to the hour it was read in.")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            LinearGradient(
-                colors: [Color(white: 0.11), Color(white: 0.07)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
-        .foregroundStyle(.white)
-    }
-
-    private func reportTile(_ title: LocalizedStringKey, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption).foregroundStyle(.white.opacity(0.6))
-            Text(value).font(.title3.weight(.semibold).monospacedDigit())
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(.white.opacity(0.06), in: .rect(cornerRadius: 14))
-    }
-
-    private func highlight(_ title: LocalizedStringKey, _ value: String) -> some View {
-        HStack {
-            Text(title).font(.footnote).foregroundStyle(.white.opacity(0.7))
-            Spacer()
-            Text(value).font(.footnote.monospacedDigit())
-        }
-    }
-}
-
