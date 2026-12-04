@@ -53,7 +53,7 @@ struct ReportView: View {
                 .padding(.top, 8)
                 .padding(.bottom, Metric.screenPadding)
             }
-            .background(Palette.screen)
+            .background(BackgroundWash())
             .navigationTitle("Report")
             // Presented from the item, never from a flag next to an optional: the
             // first tap used to open a sheet built while the image was still nil,
@@ -101,7 +101,7 @@ struct ReportView: View {
                 .pickerStyle(.segmented)
                 .onChange(of: period) { _, _ in anchor = Date() }
 
-                Text("The image follows the current light or dark appearance.")
+                Text("The image follows the current light or dark appearance")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
