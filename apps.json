@@ -15,6 +15,13 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.2.4",
+          "buildVersion": "15",
+          "date": "2026-12-04",
+          "localizedDescription": "The chart tooltip is now readable: drawn above the bars on an opaque panel. Spend reads as $ everywhere instead of the locale's currency symbol.",
+          "size": 2933786
+        },
+        {
           "version": "2.2.3",
           "buildVersion": "14",
           "date": "2026-12-04",

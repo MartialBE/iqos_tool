@@ -76,13 +76,6 @@ struct StatsChartCard: View {
                         RuleMark(x: .value("Selected", active.start, unit: unit))
                             .lineStyle(StrokeStyle(lineWidth: 1))
                             .foregroundStyle(.primary.opacity(0.35))
-                            .annotation(
-                                position: .top,
-                                spacing: 0,
-                                overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))
-                            ) {
-                                tooltip(active)
-                            }
                     }
                 }
                 .chartXSelection(value: $selection)
@@ -121,6 +114,29 @@ struct StatsChartCard: View {
                 .chartYScale(domain: 0...(maxSticks * 1.25))
                 .frame(height: 190)
                 .animation(.smooth(duration: 0.25), value: buckets)
+                // The tooltip lives in an overlay rather than in a mark annotation:
+                // an annotation shares the layer of the marks, so the bars of the other
+                // devices draw straight over its text and its background disappears
+                // into them. Here it is painted after the plot, on an opaque surface,
+                // and it never swallows the drag that drives `chartXSelection`.
+                .chartOverlay { proxy in
+                    GeometryReader { geo in
+                        if let active,
+                           let plotAnchor = proxy.plotFrame,
+                           let x = proxy.position(forX: active.start) {
+                            let plot = geo[plotAnchor]
+                            let width: CGFloat = 150
+                            let centre = min(
+                                max(plot.minX + x, plot.minX + width / 2),
+                                plot.maxX - width / 2
+                            )
+                            tooltip(active)
+                                .frame(width: width, alignment: .leading)
+                                .offset(x: centre - width / 2, y: plot.minY + 4)
+                        }
+                    }
+                    .allowsHitTesting(false)
+                }
 
                 if buckets.allSatisfy({ $0.total.sticks == 0 }) {
                     Text("This range has nothing recorded yet. Usage is only counted while the app can reach a device.")
@@ -158,15 +174,25 @@ struct StatsChartCard: View {
             }
         }
         .padding(8)
-        .background(
+        .background {
             RoundedRectangle(cornerRadius: 9)
-                .fill(.background)
-                .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 9).strokeBorder(.primary.opacity(0.1))
-        )
-        .fixedSize()
+                .fill(Self.tooltipSurface)
+                .shadow(color: .black.opacity(0.28), radius: 8, y: 3)
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 9)
+                .strokeBorder(.primary.opacity(0.16))
+        }
+    }
+
+    /// Opaque on purpose. `.background` as a shape style resolved to nothing inside
+    /// the chart, which is why the tooltip read as white text floating over the bars.
+    private static var tooltipSurface: Color {
+        #if os(iOS)
+        Color(uiColor: .secondarySystemGroupedBackground)
+        #else
+        Color(nsColor: .controlBackgroundColor)
+        #endif
     }
 
     // MARK: - Helpers

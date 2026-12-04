@@ -1,8 +1,13 @@
 import Foundation
 
 /// Money formatting that stays readable at both ends of the scale.
+///
+/// One currency symbol for every language: the amount is the point, and letting the
+/// system pick the locale's symbol turned "花费" into `HK$84.8`, which pushed the tile
+/// wider than its three neighbours. The grouping and decimal separators are fixed too,
+/// so the same number reads the same way everywhere.
 enum MoneyFormat {
-    /// Standard currency text, e.g. `NT$120` or `$6.00`.
+    /// Currency text with up to two decimals, e.g. `$6.5` or `$195.2`.
     static func string(_ amount: Double) -> String {
         formatter.string(from: NSNumber(value: amount)) ?? fallback(amount)
     }
@@ -23,23 +28,23 @@ enum MoneyFormat {
     }
 
     private static func fallback(_ amount: Double) -> String {
-        String(format: "%.2f", amount)
+        String(format: "$%.2f", amount)
     }
 
-    private static let formatter: NumberFormatter = {
+    private static func makeFormatter(maximumFractionDigits: Int, minimumFractionDigits: Int = 0) -> NumberFormatter {
         let formatter = NumberFormatter()
         formatter.numberStyle = .currency
-        formatter.locale = .current
-        formatter.maximumFractionDigits = 2
-        formatter.minimumFractionDigits = 0
+        // Both, and the locale last: `currencySymbol` alone is dropped when the locale
+        // is changed afterwards, and `currencyCode` alone lets the locale pick.
+        formatter.currencyCode = "USD"
+        formatter.locale = Locale(identifier: "en_US")
+        formatter.currencySymbol = "$"
+        formatter.maximumFractionDigits = maximumFractionDigits
+        formatter.minimumFractionDigits = minimumFractionDigits
         return formatter
-    }()
+    }
 
-    private static let wholeFormatter: NumberFormatter = {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .currency
-        formatter.locale = .current
-        formatter.maximumFractionDigits = 0
-        return formatter
-    }()
+    private static let formatter = makeFormatter(maximumFractionDigits: 2)
+
+    private static let wholeFormatter = makeFormatter(maximumFractionDigits: 0)
 }
