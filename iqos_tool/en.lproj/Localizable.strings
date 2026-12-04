@@ -17,7 +17,8 @@
 "%lld reads · by the time they happened" = "%lld reads · by the time they happened";
 "%lld sticks" = "%lld sticks";
 "%lld sticks · %lld puffs" = "%lld sticks · %lld puffs";
-", %lld %@ than last period." = ", %lld %@ than last period.";
+", %lld fewer than last period." = ", %lld fewer than last period.";
+", %lld more than last period." = ", %lld more than last period.";
 ", the same as last period." = ", the same as last period.";
 "390 pt wide, exactly a phone screen" = "390 pt wide, exactly a phone screen";
 "A backup holds the recorded usage, the paired devices and the settings. Importing supports merging into what is already here, or replacing it." = "A backup holds the recorded usage, the paired devices and the settings. Importing supports merging into what is already here, or replacing it.";
@@ -424,7 +425,6 @@
 "devices reachable" = "devices reachable";
 "estimated from read times" = "estimated from read times";
 "evening" = "evening";
-"fewer" = "fewer";
 "health lock" = "health lock";
 "heating per stick" = "heating per stick";
 "hours" = "hours";
@@ -435,7 +435,6 @@
 "midday" = "midday";
 "min" = "min";
 "missing" = "missing";
-"more" = "more";
 "morning" = "morning";
 "needs 2+ sticks in a day" = "needs 2+ sticks in a day";
 "never" = "never";

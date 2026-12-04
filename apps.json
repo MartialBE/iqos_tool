@@ -20,7 +20,7 @@
           "date": "2026-12-04",
           "localizedDescription": "Fixes a crash on opening Statistics or Report in Chinese: two translated strings used the wrong format specifier, which traps when the number is filled in. Adds a test that compares every translation's format specifiers against its key.",
           "downloadURL": "https://github.com/jonas7414/iqos_tool_ios_app/releases/download/v2.2.1/iqos_tool-v2.2.1.ipa",
-          "size": 2875617,
+          "size": 2875603,
           "minOSVersion": "26.4"
         },
         {

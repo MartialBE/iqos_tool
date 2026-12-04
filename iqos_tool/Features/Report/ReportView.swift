@@ -96,12 +96,13 @@ struct ReportCardView: View {
         if delta == 0 {
             return base + String(localized: ", the same as last period.")
         }
-        let direction = delta > 0 ? String(localized: "more") : String(localized: "fewer")
-        return base + String(
-            format: String(localized: ", %lld %@ than last period."),
-            abs(delta),
-            direction
-        )
+        // Two templates rather than one with a direction placeholder: Chinese and
+        // English want the number and the word in opposite orders, and a single
+        // sentence cannot be natural in both.
+        let template = delta > 0
+            ? String(localized: ", %lld more than last period.")
+            : String(localized: ", %lld fewer than last period.")
+        return base + String(format: template, abs(delta))
     }
 
     /// Six weeks of days at most: a year of cells would be an unreadable hairbrush.
