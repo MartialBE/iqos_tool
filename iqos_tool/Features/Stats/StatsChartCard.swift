@@ -79,6 +79,16 @@ struct StatsChartCard: View {
                     }
                 }
                 .chartXSelection(value: $selection)
+                // Per bucket, not per sample: the drag reports a new date continuously,
+                // and buzzing on that would be a rattle rather than a tick.
+                .sensoryFeedback(.selection, trigger: active?.start)
+                // The strip under the plot claims the numbers stay after the finger
+                // lifts, which needs `pinned` to follow the drag. Not animated: a drag
+                // that lags its finger is the one thing worse than no motion at all.
+                .onChange(of: selection) { _, newValue in
+                    guard let newValue, let bucket = nearestBucket(to: newValue) else { return }
+                    pinned = bucket
+                }
                 .chartXScale(domain: interval.start...interval.end)
                 .chartForegroundStyleScale(domain: domain, range: colors)
                 .chartLegend(buckets.count > 1 ? .visible : .hidden)
