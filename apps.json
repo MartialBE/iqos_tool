@@ -15,6 +15,13 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.3.3",
+          "buildVersion": "24",
+          "date": "2026-12-05",
+          "localizedDescription": "Saving a price or a lock length now says so: the button turns into Saved, a receipt with the stored value appears under the field, and the phone gives a success tap.",
+          "size": 3026621
+        },
+        {
           "version": "2.3.2",
           "buildVersion": "23",
           "date": "2026-12-05",

@@ -263,6 +263,7 @@
 "Please read for %d more seconds" = "Please read for %d more seconds";
 "Press and drag across the chart to read a bar; the numbers stay below after you let go." = "Press and drag across the chart to read a bar; the numbers stay below after you let go.";
 "Previous Month" = "Previous Month";
+"Price cleared" = "Price cleared";
 "Price per Pack" = "Price per Pack";
 "Price the earlier days as well" = "Price the earlier days as well";
 "Price the history too?" = "Price the history too?";
@@ -302,6 +303,7 @@
 "Save" = "Save";
 "Save Price" = "Save Price";
 "Save price" = "Save price";
+"Saved" = "Saved";
 "Saved log" = "Saved log";
 "Scan" = "Scan";
 "Scan for devices" = "Scan for devices";

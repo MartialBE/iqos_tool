@@ -263,6 +263,7 @@
 "Please read for %d more seconds" = "請閱讀，%d 秒後才能繼續";
 "Press and drag across the chart to read a bar; the numbers stay below after you let go." = "按住並拖動圖表可讀取某一根柱子；手指放開後數字會留在下方。";
 "Previous Month" = "上一個月";
+"Price cleared" = "價格已清除";
 "Price per Pack" = "每包價格";
 "Price the earlier days as well" = "同時回溯計算先前的紀錄";
 "Price the history too?" = "是否也回溯計算歷史？";
@@ -302,6 +303,7 @@
 "Save" = "儲存";
 "Save Price" = "儲存價格";
 "Save price" = "儲存價格";
+"Saved" = "已儲存";
 "Saved log" = "已儲存紀錄";
 "Scan" = "搜尋";
 "Scan for devices" = "搜尋裝置";

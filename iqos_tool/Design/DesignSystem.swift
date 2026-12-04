@@ -162,6 +162,42 @@ extension View {
     }
 }
 
+/// A short confirmation that something was saved.
+///
+/// Settings screens write straight to storage, so a save that worked looked exactly
+/// like one that did nothing: the value in the field is the same either way. This is
+/// the receipt - a check that appears over the field, names what changed, and leaves
+/// on its own.
+struct SaveConfirmation: Equatable {
+    var message: String
+    /// Distinguishes two saves of the same text, so the animation runs again.
+    var nonce = UUID()
+
+    static func == (lhs: SaveConfirmation, rhs: SaveConfirmation) -> Bool {
+        lhs.nonce == rhs.nonce
+    }
+}
+
+/// The receipt itself: a check and what was stored.
+///
+/// A row of its own rather than an overlay on the field - a floating pill sits on top
+/// of the very text it is confirming, and the field is only 64 points wide for the
+/// lock length.
+struct SaveReceipt: View {
+    let message: String
+
+    var body: some View {
+        Label(message, systemImage: "checkmark.circle.fill")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.green)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(.green.opacity(0.14), in: .capsule)
+            .overlay { Capsule().strokeBorder(.green.opacity(0.35)) }
+            .transition(.opacity.combined(with: .move(edge: .top)))
+    }
+}
+
 /// Opaque backdrops, for the places where a material or a hierarchical style resolved
 /// to something invisible (the chart tooltip, the settings fields).
 enum OpaqueSurface {

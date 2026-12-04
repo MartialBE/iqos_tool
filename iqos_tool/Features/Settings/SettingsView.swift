@@ -31,6 +31,8 @@ struct SettingsView: View {
     @FocusState private var isPriceFocused: Bool
     @FocusState private var isLockMinutesFocused: Bool
     @State private var lockMinutesText = ""
+    @State private var priceConfirmation: SaveConfirmation?
+    @State private var lockConfirmation: SaveConfirmation?
 
     var body: some View {
         NavigationStack {
@@ -65,6 +67,18 @@ struct SettingsView: View {
             }
             .task {
                 notificationsAllowed = await HealthLockNotifier.authorizationStatus() != .denied
+            }
+            .sensoryFeedback(.success, trigger: priceConfirmation)
+            .sensoryFeedback(.success, trigger: lockConfirmation)
+            .task(id: priceConfirmation) {
+                guard priceConfirmation != nil else { return }
+                try? await Task.sleep(nanoseconds: 1_800_000_000)
+                withAnimation(.easeOut(duration: 0.2)) { priceConfirmation = nil }
+            }
+            .task(id: lockConfirmation) {
+                guard lockConfirmation != nil else { return }
+                try? await Task.sleep(nanoseconds: 1_800_000_000)
+                withAnimation(.easeOut(duration: 0.2)) { lockConfirmation = nil }
             }
             .onAppear {
                 packPriceText = manager.settings.packPrice > 0
@@ -141,17 +155,31 @@ struct SettingsView: View {
                         .focused($isPriceFocused)
                         .fieldSurface(isFocused: isPriceFocused, tint: .green)
                         .submitLabel(.done)
-                        .onSubmit { isPriceFocused = false }
+                        .onSubmit {
+                            isPriceFocused = false
+                            savePrice()
+                        }
                 }
                 Text("A pack is \(PackPricingConstants.sticksPerPack) sticks, so one stick is \(MoneyFormat.compact(manager.settings.perStickPrice)).")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if let priceConfirmation {
+                    SaveReceipt(message: priceConfirmation.message)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 Button {
                     savePrice()
                 } label: {
-                    Text("Save price").frame(maxWidth: .infinity)
+                    HStack(spacing: 6) {
+                        if priceConfirmation != nil {
+                            Image(systemName: "checkmark.circle.fill")
+                        }
+                        Text(priceConfirmation != nil ? "Saved" : "Save price")
+                    }
+                    .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glass)
+                .tint(priceConfirmation != nil ? .green : .accentColor)
                 if manager.settings.isPriced, manager.hasUnpricedHistory, !manager.settings.hasOfferedBackfill {
                     Button("Price the earlier days as well") {
                         isShowingBackfill = true
@@ -165,9 +193,16 @@ struct SettingsView: View {
     private func savePrice() {
         isPriceFocused = false
         let normalized = packPriceText.replacingOccurrences(of: ",", with: ".")
-        let value = Double(normalized) ?? 0
-        manager.settings.packPrice = max(value, 0)
+        let value = max(Double(normalized) ?? 0, 0)
+        manager.settings.packPrice = value
         manager.applyPriceChange()
+        // A receipt, because the field looks identical before and after: the value is
+        // written straight to storage and re-rendered from it.
+        priceConfirmation = SaveConfirmation(
+            message: value > 0
+                ? String(localized: "\(MoneyFormat.compact(manager.settings.perStickPrice)) per stick")
+                : String(localized: "Price cleared")
+        )
         if manager.settings.isPriced, manager.hasUnpricedHistory, !manager.settings.hasOfferedBackfill {
             isShowingBackfill = true
         }
@@ -338,6 +373,7 @@ struct SettingsView: View {
         guard let minutes = parsedLockMinutes else { return }
         manager.settings.healthLockMinutes = minutes
         lockMinutesText = "\(minutes)"
+        lockConfirmation = SaveConfirmation(message: String(localized: "\(minutes) min"))
         manager.log(.success, "Health lock set to \(minutes)m", deviceID: nil)
     }
 
@@ -383,15 +419,19 @@ struct SettingsView: View {
                             Button {
                                 saveLockMinutes()
                             } label: {
-                                Text("Save").font(.subheadline.weight(.semibold))
+                                Text(lockConfirmation != nil ? "Saved" : "Save")
+                                    .font(.subheadline.weight(.semibold))
                             }
                             .buttonStyle(.glass)
+                            .tint(lockConfirmation != nil ? .green : .accentColor)
                             .disabled(!isLockMinutesValid)
                         }
                         if !isLockMinutesValid, let message = lockMinutesValidationMessage {
                             Text(message)
                                 .font(.caption2)
                                 .foregroundStyle(.orange)
+                        } else if let lockConfirmation {
+                            SaveReceipt(message: lockConfirmation.message)
                         }
                     }
                     Text("The lock is applied the moment a new stick is counted. The app can only unlock the device while it can reach it, so the maximum stays at \(manager.settings.healthLockMaximumMinutes) minutes and the app reminds you when a lock is still on.")

@@ -264,6 +264,7 @@
 "Please read for %d more seconds" = "请再阅读 %d 秒";
 "Press and drag across the chart to read a bar; the numbers stay below after you let go." = "按住并拖动图表可读取某一根柱子；手指放开后数字会留在下方。";
 "Previous Month" = "上个月";
+"Price cleared" = "价格已清除";
 "Price per Pack" = "每包价格";
 "Price the earlier days as well" = "同时回溯计算之前的记录";
 "Price the history too?" = "是否也回溯计算历史？";
@@ -303,6 +304,7 @@
 "Save" = "保存";
 "Save Price" = "保存价格";
 "Save price" = "保存价格";
+"Saved" = "已保存";
 "Saved log" = "已保存日志";
 "Scan" = "搜索";
 "Scan for devices" = "搜索设备";
