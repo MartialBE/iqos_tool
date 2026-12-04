@@ -83,6 +83,12 @@ final class DeviceManager: ObservableObject {
     private var nextAttempt: [String: Date] = [:]
     /// When the current read started, so a stuck one can be spotted and dropped.
     private var refreshStarted: [String: Date] = [:]
+    #if os(iOS)
+    /// Last known state of each device's lock reminder, for the diagnostics export.
+    /// A notification that never got scheduled looks exactly like one that fired into
+    /// silence, and that difference is the whole question when a lock ends quietly.
+    private var notificationNotes: [String: String] = [:]
+    #endif
     private var scanTask: Task<Void, Never>?
     /// The foreground refresh loop. Without it the app read once when a screen
     /// appeared and then sat on a connection doing nothing, which is why the counts
@@ -433,6 +439,15 @@ final class DeviceManager: ObservableObject {
         apply(.flexPuff(enabled), to: id)
     }
 
+    /// Release the lock by hand, and with it the reminder about it.
+    func releaseHealthLock(for id: String) {
+        healthLockStore.remove(deviceID: id)
+        updateStatus(id) { $0.healthLockDeadline = nil; $0.isLocked = false }
+        #if os(iOS)
+        HealthLockNotifier.cancel(deviceID: id)
+        #endif
+    }
+
     func setLocked(_ locked: Bool, for id: String) {
         apply(locked ? .lock : .unlock, to: id)
     }
@@ -531,7 +546,10 @@ final class DeviceManager: ObservableObject {
         updateStatus(known.id) { $0.healthLockDeadline = deadline }
         log(.info, "Health lock until \(deadline.formatted(date: .omitted, time: .shortened))", deviceID: known.id)
         #if os(iOS)
-        Task { await HealthLockNotifier.schedule(deviceID: known.id, deviceName: known.displayName, deadline: deadline) }
+        Task { [weak self] in
+            await HealthLockNotifier.schedule(deviceID: known.id, deviceName: known.displayName, deadline: deadline)
+            await self?.refreshNotificationNote(for: known.id)
+        }
         #endif
         // Applied on this same connection, before the next read pass.
         enqueueWork(for: known.id) { [weak self] in
@@ -539,15 +557,40 @@ final class DeviceManager: ObservableObject {
         }
     }
 
+    #if os(iOS)
+    /// Record what is armed, so the export can answer "why did nothing arrive".
+    private func refreshNotificationNote(for id: String) async {
+        let note = await HealthLockNotifier.pending(deviceID: id)
+        notificationNotes[id] = note
+    }
+
+    /// Ask for notification permission the first time the app runs with the health
+    /// lock already on, for installs that turned it on before the ask moved.
+    private func askForNotificationsIfNeeded() {
+        guard settings.healthLockEnabled else { return }
+        Task { [weak self] in
+            let allowed = await HealthLockNotifier.requestAuthorization()
+            guard let self else { return }
+            self.log(
+                allowed ? .info : .warning,
+                allowed ? "Notifications allowed for the health lock" : "Notifications refused; a lock will end silently",
+                deviceID: nil
+            )
+            for device in self.knownDevices {
+                await self.refreshNotificationNote(for: device.id)
+            }
+        }
+    }
+    #endif
+
     private func enforceHealthLock(for known: KnownDevice, device: IQOSDevice) async {
         guard let state = healthLockStore.state(for: known.id) else { return }
         do {
             if state.isExpired {
                 try await device.unlock()
                 healthLockStore.remove(deviceID: known.id)
-                #if os(iOS)
-                HealthLockNotifier.cancel(deviceID: known.id)
-                #endif
+                // Deliberately not cancelling the notification here: this is the
+                // deadline, so it is the one that has to be delivered.
                 updateStatus(known.id) { $0.healthLockDeadline = nil; $0.isLocked = false }
                 log(.success, "Health lock expired; unlocked", deviceID: known.id)
             } else if !state.isApplied {
@@ -601,6 +644,9 @@ final class DeviceManager: ObservableObject {
     func enterForeground() {
         // A lock armed before the app was killed is still on screen when it comes back.
         refreshStatusCache()
+        #if os(iOS)
+        askForNotificationsIfNeeded()
+        #endif
         drainAllPending()
         // The user is looking at the screen: try everything now, backoff included.
         refreshAll(force: true)
@@ -1004,6 +1050,9 @@ final class DeviceManager: ObservableObject {
                        $0.formatted(date: .omitted, time: .shortened))
             } ?? "none"
             lines.append("    health lock: \(lockLeft)")
+            #if os(iOS)
+            lines.append("    lock reminder: \(notificationNotes[device.id] ?? "not checked yet")")
+            #endif
         }
         lines.append("")
         lines.append("ledger")

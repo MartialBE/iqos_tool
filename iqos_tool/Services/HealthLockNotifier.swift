@@ -80,9 +80,41 @@ enum HealthLockNotifier {
         }
     }
 
+    /// Withdraw the notification, for a lock that was released early.
+    ///
+    /// Only for a release the user asked for. Cancelling when the lock lifts on its own
+    /// deletes the very request that was about to fire - the unlock happens at the
+    /// deadline, so the two raced and the notification always lost.
     static func cancel(deviceID: String) {
         UNUserNotificationCenter.current()
             .removePendingNotificationRequests(withIdentifiers: [identifier(deviceID)])
+    }
+
+    /// What is armed right now, for the diagnostics export: a notification that was
+    /// never scheduled looks identical to one that fired silently.
+    static func pending(deviceID: String) async -> String {
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        let status: String
+        switch settings.authorizationStatus {
+        case .authorized: status = "allowed"
+        case .provisional: status = "provisional"
+        case .ephemeral: status = "ephemeral"
+        case .denied: status = "denied"
+        case .notDetermined: status = "not asked"
+        @unknown default: status = "unknown(\(settings.authorizationStatus.rawValue))"
+        }
+        let requests = await center.pendingNotificationRequests()
+        guard let request = requests.first(where: { $0.identifier == identifier(deviceID) }) else {
+            return "permission \(status), nothing scheduled"
+        }
+        let fire: String
+        if let trigger = request.trigger as? UNTimeIntervalNotificationTrigger {
+            fire = "fires in \(Int(max(trigger.timeInterval, 0)))s"
+        } else {
+            fire = "scheduled"
+        }
+        return "permission \(status), \(fire)"
     }
 }
 #endif

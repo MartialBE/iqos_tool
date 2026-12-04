@@ -15,6 +15,13 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.3.1",
+          "buildVersion": "22",
+          "date": "2026-12-05",
+          "localizedDescription": "The reminder that a lock has lifted is no longer cancelled at the moment it was due, and the diagnostics export now says whether notifications are allowed and what is armed.",
+          "size": 2985594
+        },
+        {
           "version": "2.3.0",
           "buildVersion": "21",
           "date": "2026-12-05",

@@ -247,6 +247,8 @@ struct DeviceDetailView: View {
                     }
                     Spacer()
                     Button("Release") {
+                        // Clear the local lock and its reminder, then tell the device.
+                        manager.releaseHealthLock(for: device.id)
                         manager.setLocked(false, for: device.id)
                     }
                     .buttonStyle(.glass)
