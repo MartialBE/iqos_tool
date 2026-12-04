@@ -24,6 +24,7 @@
 ", the same as last period." = ", the same as last period.";
 "390 pt wide, exactly a phone screen" = "390 pt wide, exactly a phone screen";
 "A backup holds the recorded usage, the paired devices and the settings. Importing supports merging into what is already here, or replacing it." = "A backup holds the recorded usage, the paired devices and the settings. Importing supports merging into what is already here, or replacing it.";
+"A lock will end silently. Open iOS settings and allow notifications for IQ Tool to be told when it lifts." = "A lock will end silently. Open iOS settings and allow notifications for IQ Tool to be told when it lifts.";
 "A pack is 20 sticks, so one stick is" = "A pack is 20 sticks, so one stick is";
 "A pack is \(PackPricingConstants.sticksPerPack) sticks, so one stick is \(MoneyFormat.compact(manager.settings.perStickPrice))." = "A pack is \(PackPricingConstants.sticksPerPack) sticks, so one stick is \(MoneyFormat.compact(manager.settings.perStickPrice)).";
 "About %@ puffs per stick over that lifetime." = "About %@ puffs per stick over that lifetime.";
@@ -154,6 +155,7 @@
 "From version" = "From version";
 "Health lock" = "Health lock";
 "Health lock expired; unlocked" = "Health lock expired; unlocked";
+"Health lock finished" = "Health lock finished";
 "Heating" = "Heating";
 "Heating Start" = "Heating Start";
 "Heating Time" = "Heating Time";
@@ -223,6 +225,7 @@
 "Nothing came back" = "Nothing came back";
 "Nothing found yet" = "Nothing found yet";
 "Nothing recorded in this range yet. The app can only record usage while it can reach the device." = "Nothing recorded in this range yet. The app can only record usage while it can reach the device.";
+"Notifications are off" = "Notifications are off";
 "Numbers come from the device's own counters" = "Numbers come from the device's own counters";
 "OK" = "OK";
 "Offline" = "Offline";
@@ -232,6 +235,7 @@
 "One pack holds %d sticks, so each stick is %@" = "One pack holds %d sticks, so each stick is %@";
 "Online" = "Online";
 "Open GitHub Issues to report bugs" = "Open GitHub Issues to report bugs";
+"Open Settings" = "Open Settings";
 "Operation Failed" = "Operation Failed";
 "Out of range" = "Out of range";
 "Pack price" = "Pack price";
@@ -251,6 +255,7 @@
 "Performance battery mode" = "Performance battery mode";
 "Pick" = "Pick";
 "Pick one or more. Selecting none means all of them. Each bar is split by device colour." = "Pick one or more. Selecting none means all of them. Each bar is split by device colour.";
+"Pick up \\(deviceName) to unlock it. The app can only unlock it while it can reach it." = "Pick up \\(deviceName) to unlock it. The app can only unlock it while it can reach it.";
 "Please read for %d more seconds" = "Please read for %d more seconds";
 "Press and drag across the chart to read a bar; the numbers stay below after you let go." = "Press and drag across the chart to read a bar; the numbers stay below after you let go.";
 "Previous Month" = "Previous Month";
@@ -420,6 +425,7 @@
 "Yes, re-price" = "Yes, re-price";
 "Yesterday %d" = "Yesterday %d";
 "You already recorded %d sticks. Charge them at %@ each (%@ in total)?" = "You already recorded %d sticks. Charge them at %@ each (%@ in total)?";
+"You will be told to pick the device up when a lock lifts." = "You will be told to pick the device up when a lock lifts.";
 "across" = "across";
 "afternoon" = "afternoon";
 "applied" = "applied";

@@ -531,7 +531,7 @@ final class DeviceManager: ObservableObject {
         updateStatus(known.id) { $0.healthLockDeadline = deadline }
         log(.info, "Health lock until \(deadline.formatted(date: .omitted, time: .shortened))", deviceID: known.id)
         #if os(iOS)
-        HealthLockNotifier.schedule(deviceID: known.id, deviceName: known.displayName, deadline: deadline)
+        Task { await HealthLockNotifier.schedule(deviceID: known.id, deviceName: known.displayName, deadline: deadline) }
         #endif
         // Applied on this same connection, before the next read pass.
         enqueueWork(for: known.id) { [weak self] in

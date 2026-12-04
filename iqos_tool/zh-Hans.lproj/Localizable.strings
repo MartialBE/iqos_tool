@@ -25,6 +25,7 @@
 /* Simplified Chinese (zh-Hans) */
 "390 pt wide, exactly a phone screen" = "宽 390 pt，正好是手机屏幕宽度";
 "A backup holds the recorded usage, the paired devices and the settings. Importing supports merging into what is already here, or replacing it." = "备份包含已记录的使用量、已配对设备与设置。导入时可以选择合并到现有数据，或直接替换。";
+"A lock will end silently. Open iOS settings and allow notifications for IQ Tool to be told when it lifts." = "锁定会静默结束。到 iOS 设置里允许 IQ Tool 的通知，才能在解锁时收到提醒。";
 "A pack is 20 sticks, so one stick is" = "一包 20 支，因此每支为";
 "A pack is \(PackPricingConstants.sticksPerPack) sticks, so one stick is \(MoneyFormat.compact(manager.settings.perStickPrice))." = "A pack is \(PackPricingConstants.sticksPerPack) sticks, so one stick is \(MoneyFormat.compact(manager.settings.perStickPrice)).";
 "About %@ puffs per stick over that lifetime." = "以终身平均计算，每支约 %@ 口。";
@@ -155,6 +156,7 @@
 "From version" = "来源版本";
 "Health lock" = "健康锁定";
 "Health lock expired; unlocked" = "Health lock expired; unlocked";
+"Health lock finished" = "健康锁已结束";
 "Heating" = "加热";
 "Heating Start" = "开始加热";
 "Heating Time" = "加热时长";
@@ -224,6 +226,7 @@
 "Nothing came back" = "Nothing came back";
 "Nothing found yet" = "尚未发现设备";
 "Nothing recorded in this range yet. The app can only record usage while it can reach the device." = "此区间尚无记录。应用只能在连上设备时记录使用量。";
+"Notifications are off" = "通知已关闭";
 "Numbers come from the device's own counters" = "数字来自装置自己的计数器";
 "OK" = "好";
 "Offline" = "离线";
@@ -233,6 +236,7 @@
 "One pack holds %d sticks, so each stick is %@" = "一包 %d 支，折算每支 %@";
 "Online" = "在线";
 "Open GitHub Issues to report bugs" = "打开 GitHub Issues 反馈问题";
+"Open Settings" = "打开设置";
 "Operation Failed" = "操作失败";
 "Out of range" = "不在范围";
 "Pack price" = "每包价格";
@@ -252,6 +256,7 @@
 "Performance battery mode" = "性能电池模式";
 "Pick" = "选择";
 "Pick one or more. Selecting none means all of them. Each bar is split by device colour." = "选一台或多台；不选任何一台等于全部。图表的每根柱子会用不同颜色分段显示各台装置。";
+"Pick up \\(deviceName) to unlock it. The app can only unlock it while it can reach it." = "拿起 \\(deviceName) 即可解锁。App 只有在能连上设备时才能解锁。";
 "Please read for %d more seconds" = "请再阅读 %d 秒";
 "Press and drag across the chart to read a bar; the numbers stay below after you let go." = "按住并拖动图表可读取某一根柱子；手指放开后数字会留在下方。";
 "Previous Month" = "上个月";
@@ -421,6 +426,7 @@
 "Yes, re-price" = "是，重新计价";
 "Yesterday %d" = "昨日 %d";
 "You already recorded %d sticks. Charge them at %@ each (%@ in total)?" = "之前已记录 %d 支。要按每支 %@ 计算（共 %@）吗？";
+"You will be told to pick the device up when a lock lifts." = "锁定结束时会提醒你拿起设备解锁。";
 "across" = "共";
 "afternoon" = "下午";
 "applied" = "applied";

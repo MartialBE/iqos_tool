@@ -10,6 +10,9 @@ struct IQOSToolApp: App {
         // is why the manager is a shared instance rather than a @StateObject the view
         // creates later.
         #if os(iOS)
+        // Before anything else: a notification delivered during launch is discarded if
+        // the delegate is not already installed.
+        NotificationPresenter.install()
         let registered = BackgroundRefresh.register(manager: DeviceManager.shared)
         DeviceManager.shared.log(
             registered ? .info : .warning,

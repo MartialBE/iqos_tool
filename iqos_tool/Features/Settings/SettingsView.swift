@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @EnvironmentObject private var manager: DeviceManager
+    @State private var notificationsAllowed: Bool?
 
     @State private var packPriceText = ""
     @State private var isShowingBackfill = false
@@ -53,6 +54,9 @@ struct SettingsView: View {
                         Button("Done") { isPriceFocused = false }
                     }
                 }
+            }
+            .task {
+                notificationsAllowed = await HealthLockNotifier.authorizationStatus() != .denied
             }
             .onAppear {
                 packPriceText = manager.settings.packPrice > 0
@@ -303,9 +307,21 @@ struct SettingsView: View {
                 SectionHeading("Health lock", subtitle: "Lock the device after each new stick")
                 Toggle("Enable health lock", isOn: Binding(
                     get: { manager.settings.healthLockEnabled },
-                    set: { manager.settings.healthLockEnabled = $0 }
+                    set: { enabled in
+                        manager.settings.healthLockEnabled = enabled
+                        // Ask here, while the user is looking at the switch and knows
+                        // why - not later, inside the scheduling call, where the prompt
+                        // would cost the very notification it was arming.
+                        if enabled {
+                            Task { notificationsAllowed = await HealthLockNotifier.requestAuthorization() }
+                        }
+                    }
                 ))
                 .font(.subheadline)
+
+                if manager.settings.healthLockEnabled {
+                    notificationRow
+                }
 
                 if manager.settings.healthLockEnabled {
                     HStack {
@@ -328,6 +344,34 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+        }
+    }
+
+    /// Whether the lock can actually reach the user when it lifts.
+    @ViewBuilder
+    private var notificationRow: some View {
+        if notificationsAllowed == false {
+            VStack(alignment: .leading, spacing: 6) {
+                Label("Notifications are off", systemImage: "bell.slash")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                Text("A lock will end silently. Open iOS settings and allow notifications for IQ Tool to be told when it lifts.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Button("Open Settings") {
+                    guard let url = URL(string: UIApplication.openNotificationSettingsURLString) else { return }
+                    UIApplication.shared.open(url)
+                }
+                .buttonStyle(.glass)
+                .font(.caption)
+            }
+        } else {
+            Label(
+                "You will be told to pick the device up when a lock lifts.",
+                systemImage: "bell.badge"
+            )
+            .font(.caption2)
+            .foregroundStyle(.secondary)
         }
     }
 

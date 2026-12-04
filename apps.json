@@ -15,6 +15,13 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.2.9",
+          "buildVersion": "20",
+          "date": "2026-12-05",
+          "localizedDescription": "Notification permission is asked when you turn the health lock on, so the first lock is not lost. When a lock lifts the app tells you to pick the device up, and the banner now appears even while the app is open.",
+          "size": 2980520
+        },
+        {
           "version": "2.2.8",
           "buildVersion": "19",
           "date": "2026-12-05",
