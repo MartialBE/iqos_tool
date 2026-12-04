@@ -106,14 +106,21 @@ struct MetricTile: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            .lineLimit(1)
             Text(value)
                 .font(.title3.weight(.semibold).monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .contentTransition(.numericText())
-            if let caption {
-                Text(caption)
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            }
+            // Always present, empty or not. A tile without a caption used to be a line
+            // shorter than its neighbours, and a caption long enough to wrap used to
+            // reflow after the glass behind it had already been sized - so the text
+            // hung outside its own tile.
+            Text(caption ?? "")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)

@@ -15,6 +15,13 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.2.6",
+          "buildVersion": "17",
+          "date": "2026-12-04",
+          "localizedDescription": "The Today tiles keep their size: equal widths, one caption line each, and a long caption scales down instead of spilling out of its card.",
+          "size": 2946845
+        },
+        {
           "version": "2.2.5",
           "buildVersion": "16",
           "date": "2026-12-04",
