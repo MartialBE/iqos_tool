@@ -52,6 +52,7 @@ struct SettingsView: View {
             // language without giving up the row alignment a form provides.
             .scrollContentBackground(.hidden)
             .background(BackgroundWash())
+            .sensoryFeedback(.impact(weight: .light), trigger: manager.settings.healthLockEnabled)
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Settings")
             .toolbar {
@@ -69,7 +70,7 @@ struct SettingsView: View {
             .task(id: priceConfirmation) {
                 guard priceConfirmation != nil else { return }
                 try? await Task.sleep(nanoseconds: 1_800_000_000)
-                withAnimation(.easeOut(duration: 0.2)) { priceConfirmation = nil }
+                withAnimation(Motion.pop) { priceConfirmation = nil }
             }
             .onAppear {
                 packPriceText = manager.settings.packPrice > 0
@@ -186,11 +187,12 @@ struct SettingsView: View {
         manager.applyPriceChange()
         // A receipt, because the field looks identical before and after: the value is
         // written straight to storage and re-rendered from it.
-        priceConfirmation = SaveConfirmation(
+        let confirmation = SaveConfirmation(
             message: value > 0
                 ? String(localized: "\(MoneyFormat.compact(manager.settings.perStickPrice)) per stick")
                 : String(localized: "Price cleared")
         )
+        withAnimation(Motion.pop) { priceConfirmation = confirmation }
         if manager.settings.isPriced, manager.hasUnpricedHistory, !manager.settings.hasOfferedBackfill {
             isShowingBackfill = true
         }
