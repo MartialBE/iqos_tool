@@ -88,6 +88,9 @@ final class DeviceManager: ObservableObject {
     /// A notification that never got scheduled looks exactly like one that fired into
     /// silence, and that difference is the whole question when a lock ends quietly.
     private var notificationNotes: [String: String] = [:]
+    /// Whether the permission outcome was already reported, so a foreground trip does
+    /// not add the same line every time.
+    private var lastNotificationPermissionLogged: Bool?
     #endif
     private var scanTask: Task<Void, Never>?
     /// The foreground refresh loop. Without it the app read once when a screen
@@ -547,6 +550,7 @@ final class DeviceManager: ObservableObject {
         log(.info, "Health lock until \(deadline.formatted(date: .omitted, time: .shortened))", deviceID: known.id)
         #if os(iOS)
         Task { [weak self] in
+            await HealthLockNotifier.announceLockStarted(deviceID: known.id, deviceName: known.displayName, deadline: deadline)
             await HealthLockNotifier.schedule(deviceID: known.id, deviceName: known.displayName, deadline: deadline)
             await self?.refreshNotificationNote(for: known.id)
         }
@@ -565,21 +569,46 @@ final class DeviceManager: ObservableObject {
     }
 
     /// Ask for notification permission the first time the app runs with the health
-    /// lock already on, for installs that turned it on before the ask moved.
+    /// lock already on, for installs that turned it on before the ask moved - and then
+    /// re-arm any reminder that is missing.
+    ///
+    /// A lock can outlive its reminder: it was armed while permission was still
+    /// `.notDetermined` (the 00:15 lock in the diagnostics), or the app died between
+    /// storing the lock and scheduling the notification. The lock is the durable thing,
+    /// so the reminder is derived from it rather than trusted.
     private func askForNotificationsIfNeeded() {
         guard settings.healthLockEnabled else { return }
         Task { [weak self] in
             let allowed = await HealthLockNotifier.requestAuthorization()
             guard let self else { return }
-            self.log(
-                allowed ? .info : .warning,
-                allowed ? "Notifications allowed for the health lock" : "Notifications refused; a lock will end silently",
-                deviceID: nil
-            )
+            if allowed {
+                if self.lastNotificationPermissionLogged != true {
+                    self.log(.info, "Notifications allowed for the health lock", deviceID: nil)
+                }
+            } else {
+                self.log(.warning, "Notifications refused; a lock will end silently", deviceID: nil)
+            }
+            self.lastNotificationPermissionLogged = allowed
+
             for device in self.knownDevices {
+                await self.rearmReminderIfNeeded(for: device, allowed: allowed)
                 await self.refreshNotificationNote(for: device.id)
             }
         }
+    }
+
+    /// Put back a deadline reminder that should exist and does not.
+    private func rearmReminderIfNeeded(for device: KnownDevice, allowed: Bool) async {
+        guard allowed,
+              let state = healthLockStore.state(for: device.id),
+              state.unlocksAt > Date() else { return }
+        guard await !HealthLockNotifier.hasScheduledReminder(deviceID: device.id) else { return }
+        log(.info, "Re-arming the lock reminder for \(device.displayName)", deviceID: device.id)
+        await HealthLockNotifier.schedule(
+            deviceID: device.id,
+            deviceName: device.displayName,
+            deadline: state.unlocksAt
+        )
     }
     #endif
 

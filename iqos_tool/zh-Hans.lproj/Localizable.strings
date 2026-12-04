@@ -160,6 +160,7 @@
 "Health lock" = "健康锁定";
 "Health lock expired; unlocked" = "Health lock expired; unlocked";
 "Health lock finished" = "健康锁已结束";
+"Health lock on" = "健康锁已开启";
 "Heating" = "加热";
 "Heating Start" = "开始加热";
 "Heating Time" = "加热时长";
@@ -433,6 +434,7 @@
 "Yesterday %d" = "昨日 %d";
 "You already recorded %d sticks. Charge them at %@ each (%@ in total)?" = "之前已记录 %d 支。要按每支 %@ 计算（共 %@）吗？";
 "You will be told to pick the device up when a lock lifts." = "锁定结束时会提醒你拿起设备解锁。";
+"\\(deviceName) is locked until \\(deadline.formatted(date: .omitted, time: .shortened)). The app will tell you when to pick it up." = "\\(deviceName) 已锁定至 \\(deadline.formatted(date: .omitted, time: .shortened))。到时间会提醒你拿起设备解锁。";
 "across" = "共";
 "afternoon" = "下午";
 "applied" = "applied";

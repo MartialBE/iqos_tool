@@ -15,6 +15,13 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.3.4",
+          "buildVersion": "25",
+          "date": "2026-12-05",
+          "localizedDescription": "Starting a health lock now says so immediately, with the time it lifts. A reminder that went missing is re-armed when the app opens, and the diagnostics countdown is accurate.",
+          "size": 3033689
+        },
+        {
           "version": "2.3.3",
           "buildVersion": "24",
           "date": "2026-12-05",

@@ -20,8 +20,37 @@ enum HealthLockNotifier {
         String(localized: "Pick up \(deviceName) to unlock it. The app can only unlock it while it can reach it.")
     }
 
+    /// The reminder for the moment the lock lifts.
     private static func identifier(_ deviceID: String) -> String {
         "healthlock.\(deviceID)"
+    }
+
+    /// When each armed reminder is due.
+    ///
+    /// A `UNTimeIntervalNotificationTrigger` reports the interval it was created with,
+    /// not what is left, so the diagnostics export read ninety seconds long. The target
+    /// date is kept here instead.
+    private static let dueDates = DueDateBox()
+
+    final class DueDateBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var dates: [String: Date] = [:]
+
+        func set(_ date: Date?, for key: String) {
+            lock.lock(); defer { lock.unlock() }
+            dates[key] = date
+        }
+
+        func date(for key: String) -> Date? {
+            lock.lock(); defer { lock.unlock() }
+            return dates[key]
+        }
+    }
+
+    /// The confirmation that a lock has just started. Separate, so cancelling the
+    /// deadline reminder cannot delete a message that already served its purpose.
+    private static func confirmationIdentifier(_ deviceID: String) -> String {
+        "healthlock.\(deviceID).started"
     }
 
     /// Current permission, without prompting.
@@ -75,9 +104,51 @@ enum HealthLockNotifier {
         )
         do {
             try await center.add(request)
+            dueDates.set(deadline, for: identifier(deviceID))
         } catch {
             print("[IQOS] Health lock notification not scheduled: \(error.localizedDescription)")
         }
+    }
+
+    /// Say that the lock started.
+    ///
+    /// The deadline reminder only speaks in 45 minutes, so arming a lock looked like
+    /// nothing had happened at all - no banner, no entry in the notification list. This
+    /// is delivered immediately and names the time it lifts, so the first thing the
+    /// user sees after a stick is the lock they asked for.
+    static func announceLockStarted(deviceID: String, deviceName: String, deadline: Date) async {
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        guard settings.authorizationStatus == .authorized
+            || settings.authorizationStatus == .provisional
+            || settings.authorizationStatus == .ephemeral else {
+            print("[IQOS] Lock confirmation skipped: authorization \(settings.authorizationStatus.rawValue)")
+            return
+        }
+
+        let content = UNMutableNotificationContent()
+        content.title = String(localized: "Health lock on")
+        content.body = String(
+            localized: "\(deviceName) is locked until \(deadline.formatted(date: .omitted, time: .shortened)). The app will tell you when to pick it up."
+        )
+        content.sound = .default
+
+        let request = UNNotificationRequest(
+            identifier: confirmationIdentifier(deviceID),
+            content: content,
+            trigger: nil
+        )
+        do {
+            try await center.add(request)
+        } catch {
+            print("[IQOS] Lock confirmation not delivered: \(error.localizedDescription)")
+        }
+    }
+
+    /// Whether a deadline reminder is armed right now.
+    static func hasScheduledReminder(deviceID: String) async -> Bool {
+        let requests = await UNUserNotificationCenter.current().pendingNotificationRequests()
+        return requests.contains { $0.identifier == identifier(deviceID) }
     }
 
     /// Withdraw the notification, for a lock that was released early.
@@ -86,8 +157,17 @@ enum HealthLockNotifier {
     /// deletes the very request that was about to fire - the unlock happens at the
     /// deadline, so the two raced and the notification always lost.
     static func cancel(deviceID: String) {
-        UNUserNotificationCenter.current()
-            .removePendingNotificationRequests(withIdentifiers: [identifier(deviceID)])
+        UNUserNotificationCenter.current().removePendingNotificationRequests(
+            withIdentifiers: [identifier(deviceID)]
+        )
+        dueDates.set(nil, for: identifier(deviceID))
+    }
+
+    /// Withdraw both, for a device that was removed or a restore that replaced it.
+    static func cancelAll(deviceID: String) {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(
+            withIdentifiers: [identifier(deviceID), confirmationIdentifier(deviceID)]
+        )
     }
 
     /// What is armed right now, for the diagnostics export: a notification that was
@@ -108,13 +188,20 @@ enum HealthLockNotifier {
         guard let request = requests.first(where: { $0.identifier == identifier(deviceID) }) else {
             return "permission \(status), nothing scheduled"
         }
-        let fire: String
-        if let trigger = request.trigger as? UNTimeIntervalNotificationTrigger {
-            fire = "fires in \(Int(max(trigger.timeInterval, 0)))s"
-        } else {
-            fire = "scheduled"
+        // The trigger's own interval is a fixed number captured when it was armed, so it
+        // described the original wait rather than what is left. Count down from the
+        // deadline instead.
+        if let dateTrigger = request.trigger as? UNCalendarNotificationTrigger,
+           let next = dateTrigger.nextTriggerDate() {
+            return "permission \(status), fires in \(Int(max(next.timeIntervalSinceNow, 0)))s"
         }
-        return "permission \(status), \(fire)"
+        if let due = dueDates.date(for: request.identifier) {
+            return "permission \(status), fires in \(Int(max(due.timeIntervalSinceNow, 0)))s"
+        }
+        if let intervalTrigger = request.trigger as? UNTimeIntervalNotificationTrigger {
+            return "permission \(status), fires in \(Int(max(intervalTrigger.timeInterval, 0)))s from arming"
+        }
+        return "permission \(status), scheduled"
     }
 }
 #endif

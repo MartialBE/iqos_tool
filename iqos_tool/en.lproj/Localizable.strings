@@ -159,6 +159,7 @@
 "Health lock" = "Health lock";
 "Health lock expired; unlocked" = "Health lock expired; unlocked";
 "Health lock finished" = "Health lock finished";
+"Health lock on" = "Health lock on";
 "Heating" = "Heating";
 "Heating Start" = "Heating Start";
 "Heating Time" = "Heating Time";
@@ -432,6 +433,7 @@
 "Yesterday %d" = "Yesterday %d";
 "You already recorded %d sticks. Charge them at %@ each (%@ in total)?" = "You already recorded %d sticks. Charge them at %@ each (%@ in total)?";
 "You will be told to pick the device up when a lock lifts." = "You will be told to pick the device up when a lock lifts.";
+"\\(deviceName) is locked until \\(deadline.formatted(date: .omitted, time: .shortened)). The app will tell you when to pick it up." = "\\(deviceName) is locked until \\(deadline.formatted(date: .omitted, time: .shortened)). The app will tell you when to pick it up.";
 "across" = "across";
 "afternoon" = "afternoon";
 "applied" = "applied";
