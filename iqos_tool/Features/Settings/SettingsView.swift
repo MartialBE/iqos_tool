@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @EnvironmentObject private var manager: DeviceManager
@@ -11,6 +12,19 @@ struct SettingsView: View {
     @State private var renameText = ""
     @State private var diagnosticsURL: URL?
     @State private var isSharingDiagnostics = false
+    @State private var backupURL: URL?
+    @State private var isSharingBackup = false
+    @State private var isImportingBackup = false
+    @State private var pendingImportInfo: PendingImport?
+    @State private var importMessage: String?
+
+    /// A backup that has been read but not applied yet, so the user can choose what
+    /// happens to the data already on the phone.
+    private struct PendingImport: Identifiable {
+        let id = UUID()
+        let data: Data
+        let fileName: String
+    }
     /// The price field used to keep the keyboard up over the rest of the screen with
     /// no way to put it away.
     @FocusState private var isPriceFocused: Bool
@@ -20,6 +34,7 @@ struct SettingsView: View {
             ScrollView {
                 VStack(spacing: 14) {
                     pricingCard
+                    dataCard
                     healthLockCard
                     backgroundCard
                     devicesCard
@@ -57,6 +72,34 @@ struct SettingsView: View {
                 if let diagnosticsURL {
                     ShareSheet(items: [diagnosticsURL])
                 }
+            }
+            .sheet(isPresented: $isSharingBackup) {
+                if let backupURL {
+                    ShareSheet(items: [backupURL])
+                }
+            }
+            .fileImporter(
+                isPresented: $isImportingBackup,
+                allowedContentTypes: [.json],
+                allowsMultipleSelection: false
+            ) { result in
+                switch result {
+                case let .success(urls):
+                    if let url = urls.first { readBackup(from: url) }
+                case let .failure(error):
+                    importMessage = error.localizedDescription
+                }
+            }
+            .sheet(item: $pendingImportInfo) { pending in
+                importConfirmation(pending)
+            }
+            .alert("Import finished", isPresented: Binding(
+                get: { importMessage != nil },
+                set: { if !$0 { importMessage = nil } }
+            )) {
+                Button("OK") { importMessage = nil }
+            } message: {
+                Text(importMessage ?? "")
             }
             .alert("Price the history too?", isPresented: $isShowingBackfill) {
                 Button("Not now", role: .cancel) { manager.declineBackfill() }
@@ -126,6 +169,129 @@ struct SettingsView: View {
             isSharingDiagnostics = true
         } catch {
             manager.log(.failure, "Could not write diagnostics: \(error)", deviceID: nil)
+        }
+    }
+
+    // MARK: - Data
+
+    private var dataCard: some View {
+        GlassCard {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionHeading(
+                    "Data",
+                    subtitle: "Move usage and settings to another phone"
+                )
+                HStack(spacing: 8) {
+                    Button {
+                        exportBackup()
+                    } label: {
+                        Text("Export backup").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glass)
+                    Button {
+                        isImportingBackup = true
+                    } label: {
+                        Text("Import backup").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glass)
+                }
+                Text("A backup holds the recorded usage, the paired devices and the settings. Importing supports merging into what is already here, or replacing it.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                InfoRow(title: "Recorded days", value: "\(manager.ledger.devices.reduce(0) { $0 + $1.days.count })")
+            }
+        }
+    }
+
+    private func exportBackup() {
+        let name = "iqos-backup-\(Date().formatted(.iso8601.year().month().day())).json"
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        do {
+            try manager.makeBackupData().write(to: url, options: .atomic)
+            backupURL = url
+            isSharingBackup = true
+        } catch {
+            manager.log(.failure, "Could not write the backup: \(error)", deviceID: nil)
+        }
+    }
+
+    private func readBackup(from url: URL) {
+        let needsAccess = url.startAccessingSecurityScopedResource()
+        defer { if needsAccess { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let data = try Data(contentsOf: url)
+            _ = try BackupPayload.decode(data)
+            pendingImportInfo = PendingImport(data: data, fileName: url.lastPathComponent)
+        } catch {
+            importMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    private func applyImport(_ pending: PendingImport, replacing: Bool) {
+        do {
+            let summary = try manager.importBackup(from: pending.data, replacing: replacing)
+            importMessage = summary.description
+        } catch {
+            importMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+        pendingImportInfo = nil
+    }
+
+    /// What the file holds, and the one decision that matters: merge or replace.
+    private func importConfirmation(_ pending: PendingImport) -> some View {
+        let payload = try? BackupPayload.decode(pending.data)
+        let devices = payload?.ledger.devices.count ?? 0
+        let days = payload?.ledger.devices.reduce(0) { $0 + $1.days.count } ?? 0
+        let sticks = payload?.ledger.devices.reduce(0) { $0 + $1.totals.sticks } ?? 0
+        return NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    GlassCard {
+                        VStack(alignment: .leading, spacing: 8) {
+                            SectionHeading("Backup contents")
+                            Text(verbatim: pending.fileName)
+                                .font(.caption.monospaced())
+                                .foregroundStyle(.secondary)
+                            InfoRow(title: "Devices", value: "\(devices)")
+                            InfoRow(title: "Recorded days", value: "\(days)")
+                            InfoRow(title: "Sticks", value: "\(sticks)")
+                            InfoRow(
+                                title: "Exported",
+                                value: payload?.exportedAt.formatted(date: .abbreviated, time: .shortened) ?? "unknown"
+                            )
+                            InfoRow(title: "From version", value: payload?.appVersion ?? "unknown")
+                        }
+                    }
+                    GlassCard {
+                        VStack(alignment: .leading, spacing: 10) {
+                            SectionHeading("How to apply it")
+                            Text("Merge keeps what is already on this phone and adds the file's days without counting any of them twice. Replace discards this phone's usage, devices and settings and uses the file's instead.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Button {
+                                applyImport(pending, replacing: false)
+                            } label: {
+                                Text("Merge into this phone").frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.glass)
+                            Button(role: .destructive) {
+                                applyImport(pending, replacing: true)
+                            } label: {
+                                Text("Replace everything").frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.glass)
+                        }
+                    }
+                }
+                .padding(16)
+            }
+            .navigationTitle("Import backup")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { pendingImportInfo = nil }
+                }
+            }
         }
     }
 

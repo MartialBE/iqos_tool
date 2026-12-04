@@ -747,6 +747,50 @@ final class DeviceManager: ObservableObject {
         log = []
     }
 
+    // MARK: - Backup
+
+    /// One file with everything, for a new phone or before a reinstall.
+    func makeBackupData() -> Data {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        let payload = BackupPayload(
+            appVersion: "\(version) (\(build))",
+            ledger: ledger,
+            devices: knownDevices,
+            settings: settings,
+            pendingActions: pendingActions
+        )
+        return payload.encoded()
+    }
+
+    /// Read a backup and either merge it into this install or replace it.
+    ///
+    /// Merge is the safe default after a reinstall: it never counts a day twice, and
+    /// the other direction — throwing away what this phone recorded — needs the user
+    /// to say so.
+    func importBackup(from data: Data, replacing: Bool) throws -> BackupImportSummary {
+        let payload = try BackupPayload.decode(data)
+        var newLedger = replacing ? .empty : ledger
+        var newDevices = replacing ? [] : knownDevices
+        var newSettings = settings
+        let summary = replacing
+            ? payload.replacing(ledger: &newLedger, devices: &newDevices, settings: &newSettings)
+            : payload.merged(into: &newLedger, devices: &newDevices)
+
+        ledger = newLedger
+        UsageStore.save(ledger)
+        knownDevices = deviceStore.save(newDevices) ? newDevices.sorted { $0.addedAt < $1.addedAt } : knownDevices
+        if replacing {
+            settings = newSettings
+            pendingActions = pendingStore.replaceAll(with: payload.pendingActions)
+            healthLockStore.removeAll()
+        }
+        refreshStatusCache()
+        log(.success, "Imported backup: \(summary.description)", deviceID: nil)
+        return summary
+    }
+
     /// Everything that would help someone else reproduce a problem, as plain text.
     ///
     /// One readable file rather than a zip: a serial number is easy to spot and strip

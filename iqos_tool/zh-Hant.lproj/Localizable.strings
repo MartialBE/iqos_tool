@@ -7,6 +7,7 @@
 "%d sticks recorded" = "當天共 %d 根";
 "%lld puffs · %@ h heating" = "%lld 口 · %@ 小時加熱";
 "%lld sticks" = "%lld 支";
+"A backup holds the recorded usage, the paired devices and the settings. Importing supports merging into what is already here, or replacing it." = "備份包含已記錄的使用量、已配對裝置與設定。匯入時可以選擇合併到現有資料，或直接取代。";
 "A pack is 20 sticks, so one stick is" = "一包 20 支，因此每支為";
 "A pack is \(PackPricingConstants.sticksPerPack) sticks, so one stick is \(MoneyFormat.compact(manager.settings.perStickPrice))." = "A pack is \(PackPricingConstants.sticksPerPack) sticks, so one stick is \(MoneyFormat.compact(manager.settings.perStickPrice)).";
 "About %@ puffs per stick over that lifetime." = "以終身平均計算，每支約 %@ 口。";
@@ -37,6 +38,7 @@
 "Background Update" = "背景更新";
 "Background modes" = "背景模式";
 "Background reading" = "背景讀取";
+"Backup contents" = "備份內容";
 "Battery" = "電量";
 "Battery Mode" = "電池模式";
 "Battery settings updated" = "電池設定已更新";
@@ -54,6 +56,7 @@
 "Choose the LED brightness level" = "選擇裝置指示燈亮度";
 "Choose when the device vibrates" = "選擇裝置震動提醒時機";
 "Clear Debug Log" = "清除偵錯紀錄";
+"Clear log" = "清除紀錄";
 "Collect logs for troubleshooting and export a debug ZIP" = "收集疑難排解紀錄並匯出 Debug ZIP";
 "Collect logs when troubleshooting" = "疑難排解時收集紀錄";
 "Compliance Check" = "合規確認";
@@ -71,6 +74,7 @@
 "Daily Average" = "日平均";
 "Daily records and best usage" = "每日紀錄與最佳紀錄";
 "Dark" = "深色";
+"Data" = "資料";
 "Data Refresh Interval" = "資料更新間隔";
 "Data updated" = "資料已更新";
 "Data updated at %@" = "資料已更新：%@";
@@ -102,7 +106,9 @@
 "Every %d seconds" = "每 %d 秒";
 "Everything recorded is merged unless you filter" = "未篩選時所有紀錄合併顯示";
 "Export Debug ZIP" = "匯出 Debug ZIP";
+"Export backup" = "匯出備份";
 "Export diagnostics" = "匯出診斷";
+"Exported" = "匯出時間";
 "Extra puffs from FlexPuff sticks" = "使用 FlexPuff 煙彈可多抽幾口";
 "Failed" = "失敗";
 "Find" = "尋找";
@@ -113,6 +119,7 @@
 "FlexPuff updated" = "FlexPuff 已更新";
 "Foreground refresh every" = "前景重新整理間隔";
 "From" = "開始";
+"From version" = "來源版本";
 "Health lock" = "健康鎖定";
 "Health lock expired; unlocked" = "Health lock expired; unlocked";
 "Heating" = "加熱";
@@ -125,9 +132,12 @@
 "Home" = "首頁";
 "Hour" = "每時";
 "Hour of day, darker is more" = "一天中的小時，顏色越深越多";
+"How to apply it" = "如何套用";
 "IQ Tool" = "IQ Tool";
 "IQ Tool needs two answers before it can show usage data." = "IQ Tool 需要先確認兩項資訊才能顯示使用資料。";
 "IQ Tool report" = "IQ Tool 報表";
+"Import backup" = "匯入備份";
+"Import finished" = "匯入完成";
 "Indicator Light" = "指示燈";
 "Indoor" = "室內";
 "Last read" = "上次讀取";
@@ -139,13 +149,17 @@
 "Lock the device after each new stick" = "每抽一支後鎖定裝置";
 "Locked" = "已鎖定";
 "Locking device" = "正在鎖定裝置";
+"Log (newest first)" = "紀錄（最新在上）";
 "Low" = "低";
 "Manual Stop" = "手動停止";
 "Menu" = "選單";
+"Merge into this phone" = "合併到本機";
+"Merge keeps what is already on this phone and adds the file's days without counting any of them twice. Replace discards this phone's usage, devices and settings and uses the file's instead." = "合併會保留這台手機上已有的資料，並加入檔案中的日期，且不會重複計算同一天。取代會丟棄這台手機的使用量、裝置與設定，改用檔案中的內容。";
 "Model" = "型號";
 "Month" = "月份";
 "Month Spend" = "本月花費";
 "Month Total" = "本月總計";
+"Move usage and settings to another phone" = "把使用紀錄與設定搬到另一台手機";
 "Name" = "名稱";
 "Name this device" = "為此裝置命名";
 "Nearby Devices" = "附近裝置";
@@ -212,6 +226,7 @@
 "Recent log" = "近期日誌";
 "Recorded" = "Recorded";
 "Recorded by IQ Tool from the device's lifetime counters. Usage between reads is attributed to the hour it was read in." = "由 IQ Tool 依據裝置的終身計數器記錄。兩次讀取之間的使用量歸屬於讀取時所在的小時。";
+"Recorded days" = "已記錄天數";
 "Recorded devices" = "已記錄裝置";
 "Refresh" = "重新整理";
 "Refresh Diagnostics" = "重新整理診斷";
@@ -220,12 +235,14 @@
 "Rename" = "重新命名";
 "Rendering…" = "產生中…";
 "Renders off-screen, so it works without a screenshot." = "在背景產生，無需手動截圖。";
+"Replace everything" = "全部取代";
 "Report" = "報表";
 "Report an Issue" = "錯誤回報";
 "Retry now" = "立即重試";
 "Save" = "儲存";
 "Save Price" = "儲存價格";
 "Save price" = "儲存價格";
+"Saved log" = "已儲存紀錄";
 "Scan" = "搜尋";
 "Scan for devices" = "搜尋裝置";
 "Scan stopped" = "已停止搜尋";
@@ -355,4 +372,5 @@
 "puffs" = "口";
 "sticks" = "支";
 "tracked days" = "有紀錄的天數";
+"unknown" = "未知";
 "writable" = "可寫";

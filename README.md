@@ -30,6 +30,7 @@ This app is inspired by and derived from the device-control research in [`haunte
 - Configure data refresh interval, background refresh, background scan, and auto search.
 - Set a health lock: after a new stick is detected, the device stays locked for as long as a lock period is set.
 - Read every known device on a timer while the app is open, and the saved log keeps the history of what happened across launches.
+- Export the recorded usage, paired devices and settings to one JSON file, and import it on another phone — merged into what is there, or replacing it.
 - Supported device controls:
   - Indicator light brightness
   - Battery mode: Performance / Eco

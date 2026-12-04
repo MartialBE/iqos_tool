@@ -7,6 +7,7 @@
 "%d sticks recorded" = "%d sticks recorded";
 "%lld puffs · %@ h heating" = "%lld puffs · %@ h heating";
 "%lld sticks" = "%lld sticks";
+"A backup holds the recorded usage, the paired devices and the settings. Importing supports merging into what is already here, or replacing it." = "A backup holds the recorded usage, the paired devices and the settings. Importing supports merging into what is already here, or replacing it.";
 "A pack is 20 sticks, so one stick is" = "A pack is 20 sticks, so one stick is";
 "A pack is \(PackPricingConstants.sticksPerPack) sticks, so one stick is \(MoneyFormat.compact(manager.settings.perStickPrice))." = "A pack is \(PackPricingConstants.sticksPerPack) sticks, so one stick is \(MoneyFormat.compact(manager.settings.perStickPrice)).";
 "About %@ puffs per stick over that lifetime." = "About %@ puffs per stick over that lifetime.";
@@ -37,6 +38,7 @@
 "Background Update" = "Background Update";
 "Background modes" = "Background modes";
 "Background reading" = "Background reading";
+"Backup contents" = "Backup contents";
 "Battery" = "Battery";
 "Battery Mode" = "Battery Mode";
 "Battery settings updated" = "Battery settings updated";
@@ -54,6 +56,7 @@
 "Choose the LED brightness level" = "Choose the LED brightness level";
 "Choose when the device vibrates" = "Choose when the device vibrates";
 "Clear Debug Log" = "Clear Debug Log";
+"Clear log" = "Clear log";
 "Collect logs for troubleshooting and export a debug ZIP" = "Collect logs for troubleshooting and export a debug ZIP";
 "Collect logs when troubleshooting" = "Collect logs when troubleshooting";
 "Compliance Check" = "Compliance Check";
@@ -71,6 +74,7 @@
 "Daily Average" = "Daily Average";
 "Daily records and best usage" = "Daily records and best usage";
 "Dark" = "Dark";
+"Data" = "Data";
 "Data Refresh Interval" = "Data Refresh Interval";
 "Data updated" = "Data updated";
 "Data updated at %@" = "Data updated at %@";
@@ -102,7 +106,9 @@
 "Every %d seconds" = "Every %d seconds";
 "Everything recorded is merged unless you filter" = "Everything recorded is merged unless you filter";
 "Export Debug ZIP" = "Export Debug ZIP";
+"Export backup" = "Export backup";
 "Export diagnostics" = "Export diagnostics";
+"Exported" = "Exported";
 "Extra puffs from FlexPuff sticks" = "Extra puffs from FlexPuff sticks";
 "Failed" = "Failed";
 "Find" = "Find";
@@ -113,6 +119,7 @@
 "FlexPuff updated" = "FlexPuff updated";
 "Foreground refresh every" = "Foreground refresh every";
 "From" = "From";
+"From version" = "From version";
 "Health lock" = "Health lock";
 "Health lock expired; unlocked" = "Health lock expired; unlocked";
 "Heating" = "Heating";
@@ -125,9 +132,12 @@
 "Home" = "Home";
 "Hour" = "Hour";
 "Hour of day, darker is more" = "Hour of day, darker is more";
+"How to apply it" = "How to apply it";
 "IQ Tool" = "IQ Tool";
 "IQ Tool needs two answers before it can show usage data." = "IQ Tool needs two answers before it can show usage data.";
 "IQ Tool report" = "IQ Tool report";
+"Import backup" = "Import backup";
+"Import finished" = "Import finished";
 "Indicator Light" = "Indicator Light";
 "Indoor" = "Indoor";
 "Last read" = "Last read";
@@ -139,13 +149,17 @@
 "Lock the device after each new stick" = "Lock the device after each new stick";
 "Locked" = "Locked";
 "Locking device" = "Locking device";
+"Log (newest first)" = "Log (newest first)";
 "Low" = "Low";
 "Manual Stop" = "Manual Stop";
 "Menu" = "Menu";
+"Merge into this phone" = "Merge into this phone";
+"Merge keeps what is already on this phone and adds the file's days without counting any of them twice. Replace discards this phone's usage, devices and settings and uses the file's instead." = "Merge keeps what is already on this phone and adds the file's days without counting any of them twice. Replace discards this phone's usage, devices and settings and uses the file's instead.";
 "Model" = "Model";
 "Month" = "Month";
 "Month Spend" = "Month Spend";
 "Month Total" = "Month Total";
+"Move usage and settings to another phone" = "Move usage and settings to another phone";
 "Name" = "Name";
 "Name this device" = "Name this device";
 "Nearby Devices" = "Nearby Devices";
@@ -212,6 +226,7 @@
 "Recent log" = "Recent log";
 "Recorded" = "Recorded";
 "Recorded by IQ Tool from the device's lifetime counters. Usage between reads is attributed to the hour it was read in." = "Recorded by IQ Tool from the device's lifetime counters. Usage between reads is attributed to the hour it was read in.";
+"Recorded days" = "Recorded days";
 "Recorded devices" = "Recorded devices";
 "Refresh" = "Refresh";
 "Refresh Diagnostics" = "Refresh Diagnostics";
@@ -220,12 +235,14 @@
 "Rename" = "Rename";
 "Rendering…" = "Rendering…";
 "Renders off-screen, so it works without a screenshot." = "Renders off-screen, so it works without a screenshot.";
+"Replace everything" = "Replace everything";
 "Report" = "Report";
 "Report an Issue" = "Report an Issue";
 "Retry now" = "Retry now";
 "Save" = "Save";
 "Save Price" = "Save Price";
 "Save price" = "Save price";
+"Saved log" = "Saved log";
 "Scan" = "Scan";
 "Scan for devices" = "Scan for devices";
 "Scan stopped" = "Scan stopped";
@@ -355,4 +372,5 @@
 "puffs" = "puffs";
 "sticks" = "sticks";
 "tracked days" = "tracked days";
+"unknown" = "unknown";
 "writable" = "writable";

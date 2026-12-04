@@ -90,6 +90,11 @@ final class HealthLockStore {
         save(states)
     }
 
+    /// Drop every lock, for a restore that replaces the device list.
+    func removeAll() {
+        save([])
+    }
+
     func remove(deviceID: String) {
         save(all().filter { $0.deviceID != deviceID })
     }

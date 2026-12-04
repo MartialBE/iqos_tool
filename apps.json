@@ -15,6 +15,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.1.0",
+          "buildVersion": "10",
+          "date": "2026-12-04",
+          "localizedDescription": "Adds a data backup: export the recorded usage, paired devices and settings to one file, then import it on another phone, either merged without double counting or replacing what is there.",
+          "downloadURL": "https://github.com/jonas7414/iqos_tool_ios_app/releases/download/v2.1.0/iqos_tool-v2.1.0.ipa",
+          "size": 2678412,
+          "minOSVersion": "26.4"
+        },
+        {
           "version": "2.0.2",
           "buildVersion": "9",
           "date": "2026-12-04",
@@ -72,6 +81,13 @@
     }
   ],
   "news": [
+    {
+      "title": "IQ Tool 2.1.0",
+      "identifier": "iq-tool-2.1.0",
+      "caption": "Export and import a backup, so usage moves between phones.",
+      "date": "2026-12-04",
+      "tintColor": "0A84FF"
+    },
     {
       "title": "IQ Tool 2.0.2",
       "identifier": "iq-tool-2.0.2",

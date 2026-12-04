@@ -104,6 +104,12 @@ final class PendingActionStore {
         return actions
     }
 
+    /// Swap the whole queue, for a restore.
+    func replaceAll(with actions: [QueuedAction]) -> [QueuedAction] {
+        save(actions)
+        return actions
+    }
+
     func removeAll(for deviceID: String, now: Date = Date()) -> [QueuedAction] {
         let actions = all(now: now).filter { $0.deviceID != deviceID }
         save(actions)
