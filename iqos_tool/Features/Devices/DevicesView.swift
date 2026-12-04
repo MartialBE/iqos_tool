@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// The device list: today's numbers across everything, then one row per paired device.
+/// The device list: today's numbers across everything, then one card per paired device.
 ///
-/// The rows are list rows, not cards. A card per device made the reachable state the
-/// quietest thing on the screen; a list gives each device a stable title, a trailing
-/// status, and the whole row as one tap target with press feedback.
+/// A device is a card, not a row: its battery, its name, whether it is reachable, and
+/// what it has used today are four facts that belong to one object, and a card draws
+/// that boundary. The tiles are labelled - "今日 2" says what "2" is, and a bare pair of
+/// numbers on the right edge of a row does not.
 struct DevicesView: View {
     @EnvironmentObject private var manager: DeviceManager
     @State private var isShowingScanner = false
@@ -24,7 +25,7 @@ struct DevicesView: View {
                 .padding(.horizontal, Metric.screenPadding)
                 .padding(.vertical, Metric.rowSpacing)
             }
-            .background(Palette.screen)
+            .background(BackgroundWash())
             .navigationTitle("Devices")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -66,21 +67,24 @@ struct DevicesView: View {
                         value: "\(today.sticks)",
                         caption: today.sticks == 0 ? String(localized: "nothing recorded yet") : nil,
                         icon: "rectangle.portrait.fill",
-                        tint: .metricTint(.sticks)
+                        tint: .metricTint(.sticks),
+                        surface: .inset
                     )
                     MetricTile(
                         title: "Puffs",
                         value: "\(today.puffs)",
-                        caption: today.puffsPerStick.map { String(format: "%.1f per stick", $0) },
+                        caption: today.puffsPerStick.map { String(format: String(localized: "%.1f per stick"), $0) },
                         icon: "wind",
-                        tint: .metricTint(.puffs)
+                        tint: .metricTint(.puffs),
+                        surface: .inset
                     )
                     MetricTile(
                         title: "Heating",
                         value: heatText(today),
                         caption: nil,
                         icon: "flame",
-                        tint: .metricTint(.heatingTime)
+                        tint: .metricTint(.heatingTime),
+                        surface: .inset
                     )
                 }
             }
@@ -88,30 +92,26 @@ struct DevicesView: View {
     }
 
     private var deviceRows: some View {
-        Card(padding: 0) {
-            VStack(spacing: 0) {
-                ForEach(Array(manager.knownDevices.enumerated()), id: \.element.id) { index, device in
-                    if index > 0 {
-                        Divider().padding(.leading, 44)
-                    }
-                    NavigationLink(value: device.id) {
-                        DeviceRow(
-                            device: device,
-                            status: manager.statuses[device.id] ?? .unknown,
-                            today: todayTotals(for: device.id),
-                            pendingCount: manager.pendingActions.filter { $0.deviceID == device.id }.count
-                        )
-                    }
-                    .buttonStyle(.tappableRow)
-                }
+        ForEach(Array(manager.knownDevices.enumerated()), id: \.element.id) { index, device in
+            NavigationLink(value: device.id) {
+                DeviceSummaryCard(
+                    device: device,
+                    status: manager.statuses[device.id] ?? .unknown,
+                    today: todayTotals(for: device.id),
+                    pendingCount: manager.pendingActions.filter { $0.deviceID == device.id }.count,
+                    index: index
+                )
             }
+            .buttonStyle(.tappableRow)
         }
     }
 
     private func heatText(_ totals: UsageTotals) -> String {
         let seconds = totals.heatingSeconds
-        if seconds >= 3600 { return String(format: "%.1f h", Double(seconds) / 3600) }
-        return "\(seconds / 60) min"
+        if seconds >= 3600 {
+            return String(format: String(localized: "%.1f h"), Double(seconds) / 3600)
+        }
+        return String(format: String(localized: "%lld min"), seconds / 60)
     }
 
     private var emptyState: some View {
@@ -143,71 +143,111 @@ struct DevicesView: View {
     }
 }
 
-/// One device: battery, name, model, and what it has used today.
-private struct DeviceRow: View {
+/// One paired device: who it is, whether it is reachable, and what it used today.
+private struct DeviceSummaryCard: View {
     let device: KnownDevice
     let status: DeviceManager.DeviceStatus
     let today: UsageTotals
     let pendingCount: Int
+    let index: Int
+
+    private var seriesColor: Color { .seriesColor(index) }
 
     private var batteryValue: String {
         status.battery.map { "\($0)%" } ?? String(localized: "Not read yet")
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            StatusRing(
-                progress: Double(status.battery ?? 0) / 100,
-                tint: status.isReachable ? .green : .secondary,
-                diameter: 34,
-                lineWidth: 4
-            )
-            .overlay {
-                Image(systemName: "battery.50")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .opacity(status.battery == nil ? 1 : 0)
-            }
-            .accessibilityLabel("Battery")
-            .accessibilityValue(LocalizedStringKey(batteryValue))
+        Card(state: status.isReachable ? .on : .off, tint: seriesColor) {
+            VStack(alignment: .leading, spacing: Metric.rowSpacing) {
+                HStack(spacing: 12) {
+                    StatusRing(
+                        progress: Double(status.battery ?? 0) / 100,
+                        tint: status.isReachable ? seriesColor : .secondary,
+                        diameter: 46,
+                        lineWidth: 5
+                    )
+                    .overlay {
+                        Text(status.battery.map { "\($0)" } ?? "–")
+                            .font(.footnote.weight(.semibold).monospacedDigit())
+                    }
+                    .accessibilityElement()
+                    .accessibilityLabel("Battery")
+                    .accessibilityValue(LocalizedStringKey(batteryValue))
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(device.displayName)
-                    .font(.body)
-                    .foregroundStyle(.primary)
-                HStack(spacing: 6) {
-                    Text(verbatim: device.model.rawValue)
-                    if let serial = device.displaySerial {
-                        Text(verbatim: "·")
-                        Text(serial)
-                            .monospaced()
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(device.displayName)
+                            .font(.headline)
+                        HStack(spacing: 6) {
+                            Text(verbatim: device.model.rawValue)
+                            if let serial = device.displaySerial {
+                                Text(verbatim: "·")
+                                Text(serial).monospaced()
+                            }
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 6)
+
+                    StatusPill(
+                        text: status.isReachable ? "Connected" : "Out of range",
+                        systemImage: status.isReachable ? "checkmark.circle.fill" : "wifi.slash",
+                        tone: status.isReachable ? .success : .neutral
+                    )
+                }
+
+                HStack(spacing: Metric.tileSpacing) {
+                    MetricTile(
+                        title: "Today",
+                        value: "\(today.sticks)",
+                        icon: "rectangle.portrait.fill",
+                        tint: .metricTint(.sticks),
+                        surface: .inset
+                    )
+                    MetricTile(
+                        title: "Puffs",
+                        value: "\(today.puffs)",
+                        icon: "wind",
+                        tint: .metricTint(.puffs),
+                        surface: .inset
+                    )
+                    if pendingCount > 0 {
+                        MetricTile(
+                            title: "Queued",
+                            value: "\(pendingCount)",
+                            caption: String(localized: "applies on connect"),
+                            icon: "clock.arrow.circlepath",
+                            tint: .orange,
+                            surface: .inset
+                        )
+                    } else if let deadline = status.healthLockDeadline, deadline > Date() {
+                        // Ticks on its own: the tile only re-renders when the status
+                        // changes, so a plain `Text` here froze between page switches.
+                        TimelineView(.periodic(from: .now, by: 1)) { context in
+                            MetricTile(
+                                title: "Lock",
+                                value: HealthLockPolicy.countdown(until: deadline, now: context.date),
+                                caption: String(localized: "health lock"),
+                                icon: "figure.cooldown",
+                                tint: .pink,
+                                surface: .inset
+                            )
+                        }
+                    } else if status.isLocked == true {
+                        MetricTile(
+                            title: "Locked",
+                            value: String(localized: "On"),
+                            icon: "lock.fill",
+                            tint: .red,
+                            surface: .inset
+                        )
                     }
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
             }
-
-            Spacer(minLength: 8)
-
-            VStack(alignment: .trailing, spacing: 3) {
-                StatusPill(
-                    text: status.isReachable ? "Connected" : "Out of range",
-                    systemImage: status.isReachable ? "checkmark.circle.fill" : "wifi.slash",
-                    tone: status.isReachable ? .success : .neutral
-                )
-                Text("\(today.sticks) · \(today.puffs)")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.tertiary)
         }
-        .padding(.horizontal, Metric.cardPadding)
-        .padding(.vertical, 10)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
         .accessibilityHint(Text("Opens this device"))
