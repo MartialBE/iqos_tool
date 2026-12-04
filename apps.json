@@ -15,6 +15,13 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.2.5",
+          "buildVersion": "16",
+          "date": "2026-12-04",
+          "localizedDescription": "Stops re-connecting into a link the device just dropped, which is what left an IQOS unable to pair until it was power-cycled. A device that will not encrypt is now named in the device row instead of quietly retrying.",
+          "size": 2945587
+        },
+        {
           "version": "2.2.4",
           "buildVersion": "15",
           "date": "2026-12-04",

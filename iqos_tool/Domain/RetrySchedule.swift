@@ -18,6 +18,18 @@ struct RetrySchedule: Equatable, Sendable {
 
     var isHealthy: Bool { failures == 0 }
 
+    /// How long to leave a device alone after the link dropped, before arming a new
+    /// pending connect.
+    ///
+    /// Not the same dial as the poll above. Re-connecting into a link the device has
+    /// just torn down is what leaves an IQOS unable to finish pairing - it then needs
+    /// the four-second power-button reset before any phone can read it again.
+    static func reconnectCooldown(afterDisconnects disconnects: Int) -> TimeInterval {
+        guard disconnects > 0 else { return 0 }
+        let exponent = min(disconnects - 1, 8)
+        return min(15 * pow(2, Double(exponent)), cap)
+    }
+
     /// Delay before the next attempt, given the failures so far.
     static func delay(afterFailures failures: Int) -> TimeInterval {
         guard failures > 0 else { return 0 }

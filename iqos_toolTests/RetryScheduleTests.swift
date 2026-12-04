@@ -42,4 +42,25 @@ final class RetryScheduleTests: XCTestCase {
         XCTAssertTrue(schedule.isHealthy)
         XCTAssertEqual(schedule.registerFailure(), 60, "a device that came back starts over")
     }
+
+    /// The poll and the reconnect cooldown are different dials. This one exists because
+    /// connecting straight back into a link the IQOS just dropped leaves it unable to
+    /// finish pairing until it is power-cycled.
+    func testReconnectCooldownStartsShortAndCaps() {
+        XCTAssertEqual(RetrySchedule.reconnectCooldown(afterDisconnects: 0), 0)
+        XCTAssertEqual(RetrySchedule.reconnectCooldown(afterDisconnects: 1), 15)
+        XCTAssertEqual(RetrySchedule.reconnectCooldown(afterDisconnects: 2), 30)
+        XCTAssertEqual(RetrySchedule.reconnectCooldown(afterDisconnects: 3), 60)
+        XCTAssertEqual(RetrySchedule.reconnectCooldown(afterDisconnects: 4), 120)
+        XCTAssertEqual(RetrySchedule.reconnectCooldown(afterDisconnects: 5), 240)
+        XCTAssertEqual(RetrySchedule.reconnectCooldown(afterDisconnects: 6), 300)
+        XCTAssertEqual(RetrySchedule.reconnectCooldown(afterDisconnects: 99), 300)
+    }
+
+    /// A churning link must never keep asking for a reconnect sooner than the last one.
+    func testReconnectCooldownNeverShrinks() {
+        let delays = (1...10).map { RetrySchedule.reconnectCooldown(afterDisconnects: $0) }
+        XCTAssertEqual(delays, delays.sorted())
+        XCTAssertEqual(delays.max(), RetrySchedule.cap)
+    }
 }

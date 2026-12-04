@@ -120,6 +120,20 @@ final class DeviceManager: ObservableObject {
                 self?.handleConnect(identifier)
             }
         }
+        // A device that stops completing encryption needs the four-second power
+        // button, and nothing this app does will change that. Say it on the device row
+        // instead of leaving it looking unreachable.
+        client.onNeedsRestart = { [weak self] identifier in
+            Task { @MainActor [weak self] in
+                let id = identifier.uuidString
+                self?.updateStatus(id) {
+                    $0.isReachable = false
+                    $0.lastError = "needs a restart: hold the power button for 4s"
+                }
+                self?.log(.warning, "The device stopped pairing; restart it", deviceID: id)
+                self?.registerFailure(id)
+            }
+        }
         client.onLog = { [weak self] message in
             Task { @MainActor [weak self] in
                 self?.log(.info, "BLE: \(message)", deviceID: nil)
@@ -252,6 +266,12 @@ final class DeviceManager: ObservableObject {
                 await recordCounters(diagnosis, for: known)
             } else {
                 log(.warning, "Counters unreadable; sticks wait for the next read", deviceID: id)
+                // The link usually dies mid-read. Spending five more timeouts on
+                // settings nobody is waiting for just keeps the radio busy while the
+                // device is trying to sleep.
+                if let identifier = known.uuid, !client.isConnected(identifier) {
+                    throw IQOSError.disconnected
+                }
             }
 
             if let battery = try? await device.readBatteryLevel() {
@@ -340,6 +360,9 @@ final class DeviceManager: ObservableObject {
     }
 
     private func registerSuccess(_ id: String) {
+        if let uuid = UUID(uuidString: id) {
+            client.resetBackoff(uuid)
+        }
         refreshStarted[id] = nil
         nextAttempt[id] = nil
         guard retry[id]?.isHealthy != true else { return }

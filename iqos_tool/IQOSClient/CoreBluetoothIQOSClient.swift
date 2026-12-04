@@ -51,6 +51,17 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
     /// Peripherals whose pending connect is already held, so the per-pass re-arm
     /// stays quiet in the log while the attempt itself is never touched.
     private var armed: Set<UUID> = []
+    /// When each peripheral last dropped, and how many times in a row. A connect
+    /// issued straight back into a link the device just tore down is what leaves an
+    /// IQOS unable to finish pairing until it is power-cycled.
+    private var lastDisconnect: [UUID: Date] = [:]
+    private var disconnectCount: [UUID: Int] = [:]
+    /// Devices that answered a connect but never completed encryption. In practice
+    /// they stay that way: retrying is what keeps them there.
+    private var encryptionBlocked: Set<UUID> = []
+    /// Told when a device cannot pair any more, so the UI can say so instead of
+    /// leaving it looking merely unreachable.
+    public var onNeedsRestart: (@Sendable (UUID) -> Void)?
 
     public override init() {
         super.init()
@@ -148,6 +159,20 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
         guard let peripheral else {
             note("Cannot arm connection: peripheral \(identifier.uuidString) unknown to the system")
             return false
+        }
+
+        if encryptionBlocked.contains(identifier) {
+            return false
+        }
+        if let last = lastDisconnect[identifier] {
+            let cooldown = RetrySchedule.reconnectCooldown(
+                afterDisconnects: disconnectCount[identifier] ?? 1
+            )
+            let waited = Date().timeIntervalSince(last)
+            guard waited >= cooldown else {
+                note("Not re-arming \(identifier.uuidString): link dropped \(Int(waited))s ago")
+                return false
+            }
         }
 
         peripherals[identifier] = peripheral
@@ -341,7 +366,16 @@ extension CoreBluetoothIQOSClient: CBCentralManagerDelegate {
 
     public func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
         let identifier = peripheral.identifier
-        note("Central failed to connect: \(identifier.uuidString), error=\(String(describing: error))")
+        note("Central failed to connect: \(identifier.uuidString), error=\(Self.logDescription(error))")
+        lastDisconnect[identifier] = Date()
+        disconnectCount[identifier, default: 0] += 1
+        // The link came up but the device never finished pairing. It stays that way
+        // until it is restarted, and retrying is what keeps it stuck: stop, and say so.
+        if (error as? CBError)?.code == .encryptionTimedOut {
+            encryptionBlocked.insert(identifier)
+            note("Device needs a restart: \(identifier.uuidString) would not complete encryption")
+            onNeedsRestart?(identifier)
+        }
         guard let attempt = connects.removeValue(forKey: identifier) else { return }
         attempt.timeoutTask.cancel()
         attempt.continuation.resume(throwing: error ?? IQOSError.transport("failed to connect"))
@@ -349,8 +383,10 @@ extension CoreBluetoothIQOSClient: CBCentralManagerDelegate {
 
     public func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         let identifier = peripheral.identifier
-        note("Central disconnected: \(identifier.uuidString), error=\(String(describing: error))")
+        note("Central disconnected: \(identifier.uuidString), error=\(Self.logDescription(error))")
         armed.remove(identifier)
+        lastDisconnect[identifier] = Date()
+        disconnectCount[identifier, default: 0] += 1
         if let attempt = connects.removeValue(forKey: identifier) {
             attempt.timeoutTask.cancel()
             attempt.continuation.resume(throwing: error ?? IQOSError.transport("disconnected while connecting"))
@@ -363,7 +399,7 @@ extension CoreBluetoothIQOSClient: CBCentralManagerDelegate {
             .invalidate(error ?? IQOSError.transport("the device disconnected"))
         // An established connection also ends here, and the owner has to hear about
         // it: its cached transport is dead and every later command would time out.
-        onDisconnect?(identifier, error.map { String(describing: $0) })
+        onDisconnect?(identifier, Self.logDescription(error))
     }
 
     /// iOS handing back the peripherals it kept for us after terminating the app.
@@ -376,6 +412,36 @@ extension CoreBluetoothIQOSClient: CBCentralManagerDelegate {
                 // Woken with a live link: read it now, the app has seconds.
                 onConnect?(peripheral.identifier)
             }
+        }
+    }
+
+    /// Forget the drop and encryption history. A read that worked is proof the device
+    /// is healthy again, whatever its last link did.
+    public func resetBackoff(_ identifier: UUID) {
+        lastDisconnect[identifier] = nil
+        disconnectCount[identifier] = nil
+        encryptionBlocked.remove(identifier)
+    }
+
+    /// Stable ASCII for a CoreBluetooth error.
+    ///
+    /// `localizedDescription` follows the phone's language, so the same failure read
+    /// as Chinese in one export and Russian in the next, and neither could be matched
+    /// against anything. The codes are what matter here.
+    static func logDescription(_ error: Error?) -> String {
+        guard let error else { return "none" }
+        let nsError = error as NSError
+        guard nsError.domain == CBErrorDomain, let code = CBError.Code(rawValue: nsError.code) else {
+            return nsError.localizedDescription
+        }
+        switch code {
+        case .connectionTimeout: return "connection timed out (Code=6)"
+        case .peripheralDisconnected: return "device disconnected (Code=7)"
+        case .encryptionTimedOut: return "encryption timed out (Code=15)"
+        case .operationCancelled: return "cancelled (Code=5)"
+        case .connectionFailed: return "connection failed (Code=10)"
+        case .peerRemovedPairingInformation: return "pairing removed (Code=14)"
+        default: return "bluetooth error \(nsError.code)"
         }
     }
 }
@@ -707,7 +773,11 @@ extension CoreBluetoothIQOSTransport: CBPeripheralDelegate {
     /// dropped without disturbing the pending request.
     private func handleNotification(_ raw: [UInt8]) {
         guard let frame = IQOSFrame(raw: raw) else {
-            note("Dropped undecodable frame: \(Self.hex(raw))")
+            // Say what was outstanding: this frame is the only place a reply we could
+            // not read shows up, and without the register it waits for, the hex cannot
+            // be matched against anything.
+            let waiting = pendingReply.map { Self.hex($0.register) } ?? "-"
+            note("Dropped undecodable frame (waiting for \(waiting)): \(Self.hex(raw))")
             return
         }
         guard let pending = pendingReply else {
