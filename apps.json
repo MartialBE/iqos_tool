@@ -15,6 +15,13 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.2.8",
+          "buildVersion": "19",
+          "date": "2026-12-05",
+          "localizedDescription": "The health lock countdown ticks every second on the device page and in the device detail, instead of only when something else refreshed.",
+          "size": 2953444
+        },
+        {
           "version": "2.2.7",
           "buildVersion": "18",
           "date": "2026-12-04",

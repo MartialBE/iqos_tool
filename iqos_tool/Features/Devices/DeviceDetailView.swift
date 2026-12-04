@@ -231,19 +231,19 @@ struct DeviceDetailView: View {
     }
 
     private func healthLockCard(_ device: KnownDevice) -> some View {
-        let remaining = status.healthLockRemaining
-        guard let remaining, remaining > 0 else { return AnyView(EmptyView()) }
-        let deadline = Date().addingTimeInterval(remaining)
+        guard let deadline = status.healthLockDeadline, deadline > Date() else { return AnyView(EmptyView()) }
         return AnyView(
             GlassCard(state: .on, tint: .pink) {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {
                         Label("Health lock", systemImage: "figure.cooldown")
                             .font(.subheadline.weight(.semibold))
-                        Text("Unlocks at \(deadline.formatted(date: .omitted, time: .shortened)) · \(HealthLockPolicy.countdown(until: deadline))")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
+                        TimelineView(.periodic(from: .now, by: 1)) { context in
+                            Text("Unlocks at \(deadline.formatted(date: .omitted, time: .shortened)) · \(HealthLockPolicy.countdown(until: deadline, now: context.date))")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
                     }
                     Spacer()
                     Button("Release") {

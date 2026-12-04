@@ -180,14 +180,18 @@ private struct DeviceSummaryCard: View {
                             icon: "clock.arrow.circlepath",
                             tint: .orange
                         )
-                    } else if let remaining = status.healthLockRemaining, remaining > 0 {
-                        MetricTile(
-                            title: "Lock",
-                            value: HealthLockPolicy.countdown(until: Date().addingTimeInterval(remaining)),
-                            caption: "health lock",
-                            icon: "figure.cooldown",
-                            tint: .pink
-                        )
+                    } else if let deadline = status.healthLockDeadline, deadline > Date() {
+                        // Ticks on its own: the tile only re-renders when the status
+                        // changes, so a plain `Text` here froze between page switches.
+                        TimelineView(.periodic(from: .now, by: 1)) { context in
+                            MetricTile(
+                                title: "Lock",
+                                value: HealthLockPolicy.countdown(until: deadline, now: context.date),
+                                caption: "health lock",
+                                icon: "figure.cooldown",
+                                tint: .pink
+                            )
+                        }
                     }
                 }
             }

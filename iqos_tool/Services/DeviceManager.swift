@@ -43,7 +43,12 @@ final class DeviceManager: ObservableObject {
         var productNumber: String?
         var firmware: String?
         var temperature: Double?
-        var healthLockRemaining: TimeInterval?
+        /// When the health lock lifts.
+        ///
+        /// An absolute date, not a "seconds left" number: a countdown kept as a
+        /// snapshot only moves when something else happens to update it, which on this
+        /// screen meant it jumped once per page switch instead of ticking.
+        var healthLockDeadline: Date?
         var lastRead: Date?
         var lastError: String?
         var isBusy = false
@@ -309,9 +314,9 @@ final class DeviceManager: ObservableObject {
             status.isBusy = false
             status.lastError = nil
             if let lock = healthLockStore.state(for: id), !lock.isExpired {
-                status.healthLockRemaining = lock.remaining()
+                status.healthLockDeadline = lock.unlocksAt
             } else {
-                status.healthLockRemaining = nil
+                status.healthLockDeadline = nil
             }
             statuses[id] = status
             let elapsed = String(format: "%.1fs", Date().timeIntervalSince(started))
@@ -523,7 +528,7 @@ final class DeviceManager: ObservableObject {
                 isApplied: false
             )
         )
-        updateStatus(known.id) { $0.healthLockRemaining = deadline.timeIntervalSinceNow }
+        updateStatus(known.id) { $0.healthLockDeadline = deadline }
         log(.info, "Health lock until \(deadline.formatted(date: .omitted, time: .shortened))", deviceID: known.id)
         #if os(iOS)
         HealthLockNotifier.schedule(deviceID: known.id, deviceName: known.displayName, deadline: deadline)
@@ -543,7 +548,7 @@ final class DeviceManager: ObservableObject {
                 #if os(iOS)
                 HealthLockNotifier.cancel(deviceID: known.id)
                 #endif
-                updateStatus(known.id) { $0.healthLockRemaining = nil; $0.isLocked = false }
+                updateStatus(known.id) { $0.healthLockDeadline = nil; $0.isLocked = false }
                 log(.success, "Health lock expired; unlocked", deviceID: known.id)
             } else if !state.isApplied {
                 try await device.lock()
@@ -557,7 +562,7 @@ final class DeviceManager: ObservableObject {
                 )
                 updateStatus(known.id) {
                     $0.isLocked = true
-                    $0.healthLockRemaining = state.remaining()
+                    $0.healthLockDeadline = state.unlocksAt
                 }
                 log(.success, "Health lock applied", deviceID: known.id)
             }
@@ -983,7 +988,11 @@ final class DeviceManager: ObservableObject {
             lines.append("    last read: \(stamp(status.lastRead))")
             lines.append("    last error: \(status.lastError ?? "none")")
             lines.append("    auto refresh: \(device.isAutoRefreshEnabled), last seen: \(stamp(device.lastSeen))")
-            lines.append("    health lock left: \(status.healthLockRemaining.map { String(format: "%.0fs", $0) } ?? "none")")
+            let lockLeft = status.healthLockDeadline.map {
+                String(format: "%.0fs left, until %@", $0.timeIntervalSinceNow,
+                       $0.formatted(date: .omitted, time: .shortened))
+            } ?? "none"
+            lines.append("    health lock: \(lockLeft)")
         }
         lines.append("")
         lines.append("ledger")
