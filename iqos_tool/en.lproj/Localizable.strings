@@ -117,6 +117,7 @@
 "Debug Tools" = "Debug Tools";
 "Debug logging" = "Debug logging";
 "Deferred" = "Deferred";
+"Delete" = "Delete";
 "Device" = "Device";
 "Device Lock" = "Device Lock";
 "Device behavior and feedback" = "Device behavior and feedback";
@@ -154,6 +155,7 @@
 "FlexPuff" = "FlexPuff";
 "FlexPuff updated" = "FlexPuff updated";
 "Foreground refresh every" = "Foreground refresh every";
+"Foreground refresh" = "Foreground refresh";
 "From" = "From";
 "From version" = "From version";
 "Health lock" = "Health lock";
@@ -201,6 +203,7 @@
 "Month Spend" = "Month Spend";
 "Month Total" = "Month Total";
 "Months of the year" = "Months of the year";
+"More" = "More";
 "Most active" = "Most active";
 "Most often at" = "Most often at";
 "Move usage and settings to another phone" = "Move usage and settings to another phone";
@@ -241,6 +244,7 @@
 "Online" = "Online";
 "Open GitHub Issues to report bugs" = "Open GitHub Issues to report bugs";
 "Open Settings" = "Open Settings";
+"Opens this device" = "Opens this device";
 "Operation Failed" = "Operation Failed";
 "Out of range" = "Out of range";
 "Pack price" = "Pack price";
@@ -248,6 +252,7 @@
 "Pair" = "Pair";
 "Pair a device" = "Pair a device";
 "Paired" = "Paired";
+"Pairing keeps the device's readings. You can rename it afterwards." = "Pairing keeps the device's readings. You can rename it afterwards.";
 "Pause Mode" = "Pause Mode";
 "Peak %@:00 · %lld sticks" = "Peak %@:00 · %lld sticks";
 "Per day" = "Per day";
@@ -447,6 +452,7 @@
 "devices reachable" = "devices reachable";
 "estimated from read times" = "estimated from read times";
 "evening" = "evening";
+"fair signal" = "fair signal";
 "health lock" = "health lock";
 "heating per stick" = "heating per stick";
 "hours" = "hours";
@@ -472,11 +478,14 @@
 "read log entry time" = "read log entry time";
 "reads" = "reads";
 "roughly" = "roughly";
+"signal unknown" = "signal unknown";
 "smoking hours" = "smoking hours";
 "spend" = "spend";
 "sticks" = "sticks";
+"strong signal" = "strong signal";
 "tracked days" = "tracked days";
 "unknown" = "unknown";
+"weak signal" = "weak signal";
 "weekdays" = "weekdays";
 "weekend" = "weekend";
 "weekend vs weekdays" = "weekend vs weekdays";

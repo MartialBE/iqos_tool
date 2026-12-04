@@ -118,6 +118,7 @@
 "Debug Tools" = "Debug 工具";
 "Debug logging" = "调试日志";
 "Deferred" = "Deferred";
+"Delete" = "删除";
 "Device" = "设备";
 "Device Lock" = "设备锁定";
 "Device behavior and feedback" = "设备行为与反馈";
@@ -155,6 +156,7 @@
 "FlexPuff" = "FlexPuff";
 "FlexPuff updated" = "FlexPuff 已更新";
 "Foreground refresh every" = "前台刷新间隔";
+"Foreground refresh" = "前台刷新";
 "From" = "开始";
 "From version" = "来源版本";
 "Health lock" = "健康锁定";
@@ -202,6 +204,7 @@
 "Month Spend" = "本月花费";
 "Month Total" = "本月合计";
 "Months of the year" = "这一年的月份";
+"More" = "更多";
 "Most active" = "最活躍";
 "Most often at" = "最常在";
 "Move usage and settings to another phone" = "把使用记录与设置搬到另一台手机";
@@ -242,6 +245,7 @@
 "Online" = "在线";
 "Open GitHub Issues to report bugs" = "打开 GitHub Issues 反馈问题";
 "Open Settings" = "打开设置";
+"Opens this device" = "打开此设备";
 "Operation Failed" = "操作失败";
 "Out of range" = "不在范围";
 "Pack price" = "每包价格";
@@ -249,6 +253,7 @@
 "Pair" = "配对";
 "Pair a device" = "配对设备";
 "Paired" = "已配对";
+"Pairing keeps the device's readings. You can rename it afterwards." = "配对后会保留设备的读数，之后可以重命名。";
 "Pause Mode" = "暂停模式";
 "Peak %@:00 · %lld sticks" = "最常在 %@:00 · %lld 支";
 "Per day" = "每日";
@@ -448,6 +453,7 @@
 "devices reachable" = "台设备可连接";
 "estimated from read times" = "按读取时间估算";
 "evening" = "晚上";
+"fair signal" = "信号一般";
 "health lock" = "健康锁定";
 "heating per stick" = "每支加热时长";
 "hours" = "小时";
@@ -473,11 +479,14 @@
 "read log entry time" = "讀取時間";
 "reads" = "次读取";
 "roughly" = "大約";
+"signal unknown" = "信号未知";
 "smoking hours" = "抽烟小时";
 "spend" = "花費";
 "sticks" = "支";
+"strong signal" = "信号强";
 "tracked days" = "有记录的天数";
 "unknown" = "未知";
+"weak signal" = "信号弱";
 "weekdays" = "平日";
 "weekend" = "週末";
 "weekend vs weekdays" = "周末 vs 平日";
