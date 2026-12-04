@@ -100,6 +100,7 @@
 "Counted by the device itself since it was made" = "Counted by the device itself since it was made";
 "Counted by the device itself, from new" = "Counted by the device itself, from new";
 "Current day consumption" = "Current day consumption";
+"Custom range" = "Custom range";
 "Custom" = "Custom";
 "Daily Average" = "Daily Average";
 "Daily records and best usage" = "Daily records and best usage";
@@ -126,6 +127,7 @@
 "Device locked" = "Device locked";
 "Device status, usage, scan, and diagnostics" = "Device status, usage, scan, and diagnostics";
 "Device unlocked" = "Device unlocked";
+"Devices to show" = "Devices to show";
 "Devices" = "Devices";
 "Diagnostics" = "Diagnostics";
 "Diagnostics updated" = "Diagnostics updated";
@@ -211,6 +213,7 @@
 "Name this device" = "Name this device";
 "Nearby Devices" = "Nearby Devices";
 "Next Month" = "Next Month";
+"Next" = "Next";
 "No" = "No";
 "No IQOS devices found" = "No IQOS devices found";
 "No debug logs" = "No debug logs";
@@ -240,6 +243,7 @@
 "One cell per month; darker means more" = "One cell per month; darker means more";
 "One device" = "One device";
 "One image with the numbers and the chart" = "One image with the numbers and the chart";
+"One image, at the width of a phone screen" = "One image, at the width of a phone screen";
 "One pack holds %d sticks, so each stick is %@" = "One pack holds %d sticks, so each stick is %@";
 "Online" = "Online";
 "Open GitHub Issues to report bugs" = "Open GitHub Issues to report bugs";
@@ -263,12 +267,15 @@
 "Per year" = "Per year";
 "Performance" = "Performance";
 "Performance battery mode" = "Performance battery mode";
+"Period" = "Period";
+"Pick a date" = "Pick a date";
 "Pick" = "Pick";
 "Pick one or more. Selecting none means all of them. Each bar is split by device colour." = "Pick one or more. Selecting none means all of them. Each bar is split by device colour.";
 "Pick up \\(deviceName) to unlock it. The app can only unlock it while it can reach it." = "Pick up \\(deviceName) to unlock it. The app can only unlock it while it can reach it.";
 "Please read for %d more seconds" = "Please read for %d more seconds";
 "Press and drag across the chart to read a bar; the numbers stay below after you let go." = "Press and drag across the chart to read a bar; the numbers stay below after you let go.";
 "Previous Month" = "Previous Month";
+"Previous" = "Previous";
 "Price cleared" = "Price cleared";
 "Price per Pack" = "Price per Pack";
 "Price the earlier days as well" = "Price the earlier days as well";
@@ -285,6 +292,7 @@
 "Queued" = "Queued";
 "Queued actions" = "Queued actions";
 "Queued until the device is free" = "Queued until the device is free";
+"Range" = "Range";
 "Read known devices in the background" = "Read known devices in the background";
 "Read log" = "Read log";
 "Recent activity" = "Recent activity";

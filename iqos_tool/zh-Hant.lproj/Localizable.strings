@@ -100,6 +100,7 @@
 "Counted by the device itself since it was made" = "裝置自己從出廠數到現在";
 "Counted by the device itself, from new" = "由裝置本身計數，從出廠開始";
 "Current day consumption" = "本日使用概況";
+"Custom range" = "自訂範圍";
 "Custom" = "自訂";
 "Daily Average" = "日平均";
 "Daily records and best usage" = "每日紀錄與最佳紀錄";
@@ -126,6 +127,7 @@
 "Device locked" = "裝置已鎖定";
 "Device status, usage, scan, and diagnostics" = "裝置狀態、使用量、掃描與診斷";
 "Device unlocked" = "裝置已解鎖";
+"Devices to show" = "顯示哪些裝置";
 "Devices" = "裝置";
 "Diagnostics" = "診斷";
 "Diagnostics updated" = "診斷資料已更新";
@@ -211,6 +213,7 @@
 "Name this device" = "為此裝置命名";
 "Nearby Devices" = "附近裝置";
 "Next Month" = "下一個月";
+"Next" = "下一段";
 "No" = "否";
 "No IQOS devices found" = "沒有找到 IQOS 裝置";
 "No debug logs" = "尚無偵錯紀錄";
@@ -240,6 +243,7 @@
 "One cell per month; darker means more" = "一個月一格，顏色越深支數越多";
 "One device" = "單一裝置";
 "One image with the numbers and the chart" = "一張包含數據與圖表的圖片";
+"One image, at the width of a phone screen" = "一張圖，寬度即手機螢幕";
 "One pack holds %d sticks, so each stick is %@" = "一包 %d 支，換算每支 %@";
 "Online" = "已連線";
 "Open GitHub Issues to report bugs" = "開啟 GitHub Issues 回報錯誤";
@@ -263,12 +267,15 @@
 "Per year" = "每年";
 "Performance" = "效能";
 "Performance battery mode" = "Performance 電池模式";
+"Period" = "期間";
+"Pick a date" = "選擇日期";
 "Pick" = "選擇";
 "Pick one or more. Selecting none means all of them. Each bar is split by device colour." = "選一台或多台；不選任何一台等於全部。圖表的每根柱子會用不同顏色分段顯示各台裝置。";
 "Pick up \\(deviceName) to unlock it. The app can only unlock it while it can reach it." = "拿起 \\(deviceName) 即可解鎖。App 只有在能連上裝置時才能解鎖。";
 "Please read for %d more seconds" = "請閱讀，%d 秒後才能繼續";
 "Press and drag across the chart to read a bar; the numbers stay below after you let go." = "按住並拖動圖表可讀取某一根柱子；手指放開後數字會留在下方。";
 "Previous Month" = "上一個月";
+"Previous" = "上一段";
 "Price cleared" = "價格已清除";
 "Price per Pack" = "每包價格";
 "Price the earlier days as well" = "同時回溯計算先前的紀錄";
@@ -285,6 +292,7 @@
 "Queued" = "待執行";
 "Queued actions" = "待執行操作";
 "Queued until the device is free" = "待裝置可用時執行";
+"Range" = "範圍";
 "Read known devices in the background" = "在背景讀取已知裝置";
 "Read log" = "記錄明細";
 "Recent activity" = "近期活動";

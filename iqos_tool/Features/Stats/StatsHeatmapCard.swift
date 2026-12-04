@@ -9,12 +9,14 @@ struct StatsHeatmapCard: View {
     let interval: DateInterval
     let isPriced: Bool
 
+    @ScaledMetric(relativeTo: .caption2) private var cellHeight: CGFloat = 26
+
     private var calendar: Calendar { .current }
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 7)
 
     var body: some View {
         Card {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: Metric.rowSpacing) {
                 SectionHeading(title, subtitle: subtitle)
                 content
             }
@@ -49,21 +51,22 @@ struct StatsHeatmapCard: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .bottom, spacing: 3) {
                 ForEach(hours, id: \.0) { hour, usage in
+                    let value = calendar.component(.hour, from: hour)
                     VStack(spacing: 3) {
                         RoundedRectangle(cornerRadius: 2)
-                            .fill(Color.metric(.sticks).opacity(opacity(usage.sticks, peak: peak)))
-                            .frame(height: 26)
-                        Text(hour == hours.first?.0 || calendar.component(.hour, from: hour) % 6 == 0
-                             ? "\(calendar.component(.hour, from: hour))"
-                             : "")
-                            .font(.system(size: 7))
-                            .foregroundStyle(.tertiary)
+                            .fill(Color.metricTint(.sticks).opacity(opacity(usage.sticks, peak: peak)))
+                            .frame(height: cellHeight)
+                        // Every third hour, so a 24-column strip keeps a label it can
+                        // still be read against.
+                        Text(value % 3 == 0 ? "\(value)" : " ")
+                            .font(.system(size: 9))
+                            .foregroundStyle(.secondary)
                     }
                 }
             }
             if peak > 0, let busiest = hours.max(by: { $0.1.sticks < $1.1.sticks }) {
                 Text("Peak \(String(format: "%02d", calendar.component(.hour, from: busiest.0))):00 · \(busiest.1.sticks) sticks")
-                    .font(.caption2)
+                    .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
@@ -94,15 +97,16 @@ struct StatsHeatmapCard: View {
             ForEach(cells) { cell in
                 VStack(spacing: 3) {
                     RoundedRectangle(cornerRadius: 6)
-                        .fill(Color.metric(.sticks).opacity(opacity(cell.totals.sticks, peak: peak)))
-                        .frame(height: 34)
+                        .fill(Color.metricTint(.sticks).opacity(opacity(cell.totals.sticks, peak: peak)))
+                        .frame(height: cellHeight + 8)
                         .overlay(
                             Text("\(cell.totals.sticks)")
-                                .font(.caption2.monospacedDigit())
+                                .font(.caption.monospacedDigit())
                                 .foregroundStyle(cell.totals.sticks > max(peak / 2, 1) ? Color.white : Color.secondary)
                         )
-                    Text(cell.label).font(.caption2).foregroundStyle(.tertiary)
+                    Text(cell.label).font(.caption2).foregroundStyle(.secondary)
                 }
+                .accessibilityElement(children: .combine)
             }
         }
     }
@@ -122,35 +126,39 @@ struct StatsHeatmapCard: View {
             HStack(spacing: 4) {
                 ForEach(Array(weekdaySymbols.enumerated()), id: \.offset) { _, symbol in
                     Text(symbol)
-                        .font(.system(size: 8))
-                        .foregroundStyle(.tertiary)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
                 }
             }
             LazyVGrid(columns: columns, spacing: 4) {
                 ForEach(0..<leading, id: \.self) { _ in
-                    Color.clear.frame(height: 26)
+                    Color.clear.frame(height: cellHeight)
                 }
                 ForEach(0..<dayCount, id: \.self) { offset in
                     let day = calendar.date(byAdding: .day, value: offset, to: firstDay) ?? firstDay
                     let usage = byDay[day] ?? .zero
                     RoundedRectangle(cornerRadius: 5)
-                        .fill(Color.metric(.sticks).opacity(opacity(usage.sticks, peak: peak)))
-                        .frame(height: 26)
+                        .fill(Color.metricTint(.sticks).opacity(opacity(usage.sticks, peak: peak)))
+                        .frame(height: cellHeight)
                         .overlay(
                             Text("\(calendar.component(.day, from: day))")
-                                .font(.system(size: 9).monospacedDigit())
+                                .font(.caption2.monospacedDigit())
                                 .foregroundStyle(usage.sticks > max(peak / 2, 1) ? Color.white : Color.secondary)
                         )
+                        .accessibilityLabel(day.formatted(date: .abbreviated, time: .omitted))
+                        .accessibilityValue(Text("\(usage.sticks) sticks"))
                 }
             }
         }
     }
 
+    /// Rotated to the first weekday of the reader's calendar. These were seven
+    /// hard-coded Chinese characters, which no other language could read.
     private var weekdaySymbols: [String] {
-        let symbols = ["Day", "一", "二", "三", "四", "五", "六"]
+        let symbols = calendar.veryShortStandaloneWeekdaySymbols
         let first = calendar.firstWeekday - 1
-        return (0..<7).map { symbols[(first + $0) % 7] }
+        return (0..<7).map { symbols[(first + $0) % symbols.count] }
     }
 
     // MARK: - Year: twelve months
@@ -168,12 +176,13 @@ struct StatsHeatmapCard: View {
                 let usage = byMonth[key] ?? .zero
                 VStack(spacing: 2) {
                     RoundedRectangle(cornerRadius: 6)
-                        .fill(Color.metric(.sticks).opacity(opacity(usage.sticks, peak: peak)))
-                        .frame(height: 30)
+                        .fill(Color.metricTint(.sticks).opacity(opacity(usage.sticks, peak: peak)))
+                        .frame(height: cellHeight + 4)
                     Text(bucket.start.formatted(.dateTime.month(.abbreviated)))
-                        .font(.system(size: 8))
-                        .foregroundStyle(.tertiary)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 }
+                .accessibilityElement(children: .combine)
             }
         }
     }
@@ -201,14 +210,7 @@ struct StatsHeatmapCard: View {
     }
 
     private func opacity(_ value: Int, peak: Int) -> Double {
-        guard peak > 0, value > 0 else { return 0.06 }
+        guard peak > 0, value > 0 else { return 0.08 }
         return 0.15 + 0.85 * min(Double(value) / Double(peak), 1)
-    }
-}
-
-extension Color {
-    /// The tint of a metric, shared by the heat maps so the axes stay recognisable.
-    static func metric(_ metric: UsageMetric) -> Color {
-        metricTint(metric)
     }
 }

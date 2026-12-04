@@ -93,7 +93,7 @@ struct StatsChartCard: View {
                         AxisValueLabel {
                             if let date = value.as(Date.self) {
                                 Text(axisLabel(date))
-                                    .font(.system(size: 9))
+                                    .font(.caption2)
                                     .foregroundStyle(.secondary)
                             }
                         }
@@ -140,12 +140,12 @@ struct StatsChartCard: View {
 
                 if buckets.allSatisfy({ $0.total.sticks == 0 }) {
                     Text("This range has nothing recorded yet. Usage is only counted while the app can reach a device.")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 } else {
                     Text("Press and drag across the chart to read a bar; the numbers stay below after you let go.")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
         }
@@ -156,7 +156,7 @@ struct StatsChartCard: View {
     private func tooltip(_ bucket: StackedBucket) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(bucketLabel(bucket))
-                .font(.caption2.weight(.semibold))
+                .font(.caption.weight(.semibold))
             Text("\(bucket.total.sticks) sticks · \(bucket.total.puffs) puffs")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
@@ -173,26 +173,16 @@ struct StatsChartCard: View {
                 }
             }
         }
+        .foregroundStyle(.primary)
         .padding(8)
-        .background {
-            RoundedRectangle(cornerRadius: 9)
-                .fill(Self.tooltipSurface)
-                .shadow(color: .black.opacity(0.28), radius: 8, y: 3)
-        }
+        // A solid, opaque surface. Drawn as a shape style inside `.background` it
+        // resolved to nothing and the bars showed through the numbers.
+        .background(Palette.grouped, in: .rect(cornerRadius: 9))
         .overlay {
             RoundedRectangle(cornerRadius: 9)
-                .strokeBorder(.primary.opacity(0.16))
+                .strokeBorder(Palette.separator)
         }
-    }
-
-    /// Opaque on purpose. `.background` as a shape style resolved to nothing inside
-    /// the chart, which is why the tooltip read as white text floating over the bars.
-    private static var tooltipSurface: Color {
-        #if os(iOS)
-        Color(uiColor: .secondarySystemGroupedBackground)
-        #else
-        Color(nsColor: .controlBackgroundColor)
-        #endif
+        .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
     }
 
     // MARK: - Helpers

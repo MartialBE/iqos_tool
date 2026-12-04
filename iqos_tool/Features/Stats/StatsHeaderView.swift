@@ -1,19 +1,24 @@
 import SwiftUI
 
-/// Period, date, device filter and the four totals.
+/// Period, date, and the four totals.
 ///
-/// The period chips get a row of their own — they were scrolling off the edge — and
-/// "all" moved out of the row into a round button in the corner, because it is a
-/// different kind of choice: not a period, but "no period at all".
+/// The period is a segmented control, which is the control for "one of a few", and it
+/// is what Apple's own health and activity screens use for exactly this choice. The
+/// hand-built capsules did the same job but had to be sized by hand, could not be
+/// reached as one adjuster, and grew a sixth one ("all records") that is not a period
+/// at all - that one is in the date menu, where "no period" belongs.
 struct StatsHeaderView: View {
     @Binding var period: StatsPeriod
     let range: StatsRange?
     let totals: UsageTotals
     let previousTotals: UsageTotals?
-    let deviceLabel: String
     let onStep: (Int) -> Void
     let onPickDate: () -> Void
-    let onPickDevices: () -> Void
+    let onPickCustomRange: () -> Void
+    let onShowAll: () -> Void
+
+    /// The periods that are a span of time. `custom` picks one, `all` has none.
+    private static let segmented: [StatsPeriod] = [.day, .week, .month, .year, .custom]
 
     private var comparison: Double? {
         guard let previousTotals, previousTotals.sticks > 0 else { return nil }
@@ -21,134 +26,122 @@ struct StatsHeaderView: View {
     }
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: Metric.rowSpacing) {
             periodRow
             rangeRow
             totalsRow
         }
     }
 
-    // MARK: - Row 1: periods, then "all"
+    // MARK: - Row 1: the period
 
     private var periodRow: some View {
-        HStack(spacing: 8) {
-            ForEach([StatsPeriod.day, .week, .month, .year, .custom]) { candidate in
-                let active = candidate == period
-                Button {
-                    period = candidate
-                } label: {
-                    Text(title(candidate))
-                        .font(.subheadline.weight(active ? .semibold : .regular))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .background(
-                            active ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.05),
-                            in: .capsule
-                        )
-                        .overlay(
-                            Capsule().strokeBorder(active ? Color.accentColor : .clear, lineWidth: 1)
-                        )
-                }
-                .buttonStyle(.plain)
+        Picker("Period", selection: $period) {
+            ForEach(Self.segmented) { candidate in
+                Text(title(candidate)).tag(candidate)
             }
-
-            Button {
-                period = .all
-            } label: {
-                Image(systemName: "infinity")
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(width: 34, height: 34)
-                    .background(
-                        period == .all ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.05),
-                        in: .circle
-                    )
-                    .overlay(Circle().strokeBorder(period == .all ? Color.accentColor : .clear))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("All records")
         }
+        .pickerStyle(.segmented)
+        .accessibilityLabel("Period")
     }
 
-    // MARK: - Row 2: the date and the filters
+    // MARK: - Row 2: the date, and what it compares to
 
     private var rangeRow: some View {
         HStack(spacing: 8) {
-            if period != .all {
+            if period.hasStep {
                 Button { onStep(-1) } label: {
-                    Image(systemName: "chevron.left").font(.footnote.weight(.semibold))
+                    Image(systemName: "chevron.left")
                 }
-                .buttonStyle(.glass)
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.circle)
+                .accessibilityLabel("Previous")
             }
-            Button(action: onPickDate) {
-                HStack(spacing: 5) {
+
+            // The title is the menu, because that is where "custom range" and "all
+            // records" live: both change what the date means, and neither is a step.
+            Menu {
+                Button {
+                    onPickDate()
+                } label: {
+                    Label("Pick a date", systemImage: "calendar")
+                }
+                Button {
+                    onPickCustomRange()
+                } label: {
+                    Label("Custom range", systemImage: "calendar.badge.clock")
+                }
+                Button {
+                    onShowAll()
+                } label: {
+                    Label("All records", systemImage: "infinity")
+                }
+            } label: {
+                HStack(spacing: 4) {
                     Text(rangeTitle)
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                     if period != .all {
-                        Image(systemName: "calendar").font(.caption2)
+                        Image(systemName: "chevron.down")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
                     }
                 }
             }
-            .buttonStyle(.plain)
             .disabled(period == .all)
-            if period != .all {
+
+            if period.hasStep {
                 Button { onStep(1) } label: {
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                    Image(systemName: "chevron.right")
                 }
-                .buttonStyle(.glass)
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.circle)
                 .disabled(!(range?.canStepForward ?? false))
+                .accessibilityLabel("Next")
             }
+
             Spacer(minLength: 0)
-            if let comparison {
+
+            if period.hasStep, let comparison {
                 StatusPill(
                     text: "\(comparison >= 0 ? "+" : "")\(Int((comparison * 100).rounded()))%",
                     systemImage: comparison > 0.02 ? "arrow.up.right" : (comparison < -0.02 ? "arrow.down.right" : "equal"),
                     tone: comparison > 0.02 ? .warning : (comparison < -0.02 ? .success : .neutral)
                 )
             }
-            Button(action: onPickDevices) {
-                Label(deviceLabel, systemImage: "line.3.horizontal.decrease.circle")
-                    .font(.caption)
-                    .lineLimit(1)
-            }
-            .buttonStyle(.glass)
         }
     }
 
     // MARK: - Row 3: four equal tiles
 
     private var totalsRow: some View {
-        HStack(spacing: 8) {
-            tile("\(totals.sticks)", "sticks", "🚬", .metric(.sticks))
-            tile("\(totals.puffs)", "puffs", "💨", .metric(.puffs))
-            tile(String(format: "%.1f", totals.heatingHours), "hours", "⏱", .metric(.heatingTime))
-            if totals.isPriced {
-                tile(MoneyFormat.compact(totals.spend), "spend", "💰", .metric(.spend))
-            } else {
-                tile("–", "spend", "💰", .secondary)
-            }
+        HStack(spacing: Metric.tileSpacing) {
+            MetricTile(
+                title: "sticks",
+                value: "\(totals.sticks)",
+                icon: "rectangle.portrait.fill",
+                tint: .metricTint(.sticks)
+            )
+            MetricTile(
+                title: "puffs",
+                value: "\(totals.puffs)",
+                icon: "wind",
+                tint: .metricTint(.puffs)
+            )
+            MetricTile(
+                title: "hours",
+                value: String(format: "%.1f", totals.heatingHours),
+                icon: "clock",
+                tint: .metricTint(.heatingTime)
+            )
+            MetricTile(
+                title: "spend",
+                value: totals.isPriced ? MoneyFormat.compact(totals.spend) : "–",
+                icon: "banknote",
+                tint: totals.isPriced ? .metricTint(.spend) : .secondary
+            )
         }
-    }
-
-    /// Every tile takes the same width and never wraps: the money tile used to grow
-    /// to two lines and push its neighbours out of line.
-    private func tile(_ value: String, _ unit: LocalizedStringKey, _ emoji: String, _ tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(emoji).font(.caption)
-            Text(value)
-                .font(.headline.monospacedDigit())
-                .foregroundStyle(tint)
-                .lineLimit(1)
-                .minimumScaleFactor(0.55)
-            Text(unit)
-                .font(.system(size: 9))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 7)
-        .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 12))
     }
 
     private func title(_ period: StatsPeriod) -> LocalizedStringKey {
@@ -177,4 +170,9 @@ struct StatsHeaderView: View {
             return String(localized: "All records")
         }
     }
+}
+
+extension StatsPeriod {
+    /// Whether the period is a span the ‹ › control can move through.
+    var hasStep: Bool { stepComponent != nil }
 }
