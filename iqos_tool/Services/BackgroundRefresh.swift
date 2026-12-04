@@ -15,25 +15,39 @@ import Foundation
 enum BackgroundRefresh {
     static let taskIdentifier = "iqos-tool.iqos-tool.refresh"
 
+    /// Whether the system accepted the handler.
+    ///
+    /// A re-signed build is rejected outright - `not advertised in the application's
+    /// Info.plist`, whatever the bundle actually contains - and submitting a request it
+    /// has already refused only adds another system error plus our own warning on every
+    /// trip to the background.
+    private(set) static var isAvailable = false
+
     /// Register the handler. Must run before `application(_:didFinishLaunching)`.
     ///
     /// Registration needs the identifier in `BGTaskSchedulerPermittedIdentifiers` and
     /// the `fetch` background mode; without both it quietly returns false and the
     /// task never runs, which is why this reports back instead of swallowing it.
+
     @discardableResult
     static func register(manager: DeviceManager) -> Bool {
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: taskIdentifier, using: nil) { task in
+        let accepted = BGTaskScheduler.shared.register(forTaskWithIdentifier: taskIdentifier, using: nil) { task in
             guard let refreshTask = task as? BGAppRefreshTask else {
                 task.setTaskCompleted(success: false)
                 return
             }
             handle(refreshTask, manager: manager)
         }
+        isAvailable = accepted
+        return accepted
     }
 
     /// Ask for the next opportunistic wake-up. Returns why it did not work, if it
     /// did not.
     static func schedule(earliestAfter seconds: TimeInterval = 20 * 60) -> String? {
+        // Nothing to ask for. The armed pending connections are what actually wake the
+        // app; this path is a bonus when the build is properly signed.
+        guard isAvailable else { return nil }
         let request = BGAppRefreshTaskRequest(identifier: taskIdentifier)
         request.earliestBeginDate = Date(timeIntervalSinceNow: seconds)
         do {

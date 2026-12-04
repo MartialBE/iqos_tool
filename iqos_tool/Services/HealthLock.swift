@@ -57,8 +57,7 @@ final class HealthLockStore {
 
     init(defaults: UserDefaults? = nil) {
         self.defaults = defaults
-            ?? UserDefaults(suiteName: HealthLockStore.appGroupIdentifier)
-            ?? .standard
+            ?? SharedDefaults.shared
     }
 
     func all() -> [HealthLockState] {

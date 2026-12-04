@@ -65,8 +65,7 @@ final class KnownDeviceStore {
 
     init(defaults: UserDefaults? = nil) {
         self.defaults = defaults
-            ?? UserDefaults(suiteName: KnownDeviceStore.appGroupIdentifier)
-            ?? .standard
+            ?? SharedDefaults.shared
     }
 
     func all() -> [KnownDevice] {

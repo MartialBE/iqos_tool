@@ -15,6 +15,13 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.2.7",
+          "buildVersion": "18",
+          "date": "2026-12-04",
+          "localizedDescription": "The Report card keeps the page margins, the share sheet opens with the image already in hand, and two log floods are gone.",
+          "size": 2948662
+        },
+        {
           "version": "2.2.6",
           "buildVersion": "17",
           "date": "2026-12-04",

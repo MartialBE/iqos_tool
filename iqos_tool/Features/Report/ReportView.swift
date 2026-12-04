@@ -7,9 +7,9 @@ struct ReportView: View {
 
     @State private var period: StatsPeriod = .month
     @State private var anchor = Date()
-    @State private var rendered: UIImage?
-    @State private var isSharing = false
+    @State private var shareItem: ShareItem?
     @State private var isRendering = false
+    @State private var renderFailed = false
 
     private var range: StatsRange? {
         manager.statsRange(period: period, anchor: anchor, customRange: nil)
@@ -47,10 +47,11 @@ struct ReportView: View {
                 .padding(16)
             }
             .navigationTitle("Report")
-            .sheet(isPresented: $isSharing) {
-                if let rendered {
-                    ShareSheet(items: [rendered])
-                }
+            // Presented from the item, never from a flag next to an optional: the
+            // first tap used to open a sheet built while the image was still nil,
+            // which is an empty grey panel. By the second tap the value was there.
+            .sheet(item: $shareItem) { item in
+                ShareSheet(items: [item.image])
             }
         }
     }
@@ -102,6 +103,11 @@ struct ReportView: View {
                 }
                 .buttonStyle(.glass)
                 .disabled(isRendering)
+                if renderFailed {
+                    Text("Could not render the image")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
             }
         }
     }
@@ -138,14 +144,29 @@ struct ReportView: View {
         anchor = range.stepped(by: direction).interval.start
     }
 
+    /// One image, at the width the card is designed for.
     @MainActor
     private func render() {
         guard let range else { return }
         isRendering = true
-        let renderer = ImageRenderer(content: card(for: range).environment(\.colorScheme, colorScheme))
+        renderFailed = false
+        let renderer = ImageRenderer(
+            content: card(for: range)
+                .frame(width: ReportCardView.width)
+                .environment(\.colorScheme, colorScheme)
+        )
         renderer.scale = 3
-        rendered = renderer.uiImage
         isRendering = false
-        if rendered != nil { isSharing = true }
+        guard let image = renderer.uiImage else {
+            renderFailed = true
+            return
+        }
+        shareItem = ShareItem(image: image)
     }
+}
+
+/// The rendered card, wrapped so the sheet can be driven by its presence.
+private struct ShareItem: Identifiable {
+    let id = UUID()
+    let image: UIImage
 }

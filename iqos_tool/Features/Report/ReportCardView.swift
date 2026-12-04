@@ -47,7 +47,10 @@ struct ReportCardView: View {
             footer
         }
         .padding(20)
-        .frame(width: Self.width, alignment: .leading)
+        // Fills whatever it is given. The export pins this to `width`; on screen the
+        // parent's padding decides - a fixed 390 pt card inside a 358 pt column
+        // overflowed by 16 pt on each side and ate the page margins.
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(background)
         .clipShape(.rect(cornerRadius: 28))
     }

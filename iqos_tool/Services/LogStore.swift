@@ -37,8 +37,7 @@ final class LogStore {
 
     init(defaults: UserDefaults? = nil) {
         self.defaults = defaults
-            ?? UserDefaults(suiteName: LogStore.appGroupIdentifier)
-            ?? .standard
+            ?? SharedDefaults.shared
     }
 
     func load() -> [IQOSLogEntry] {

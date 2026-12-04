@@ -55,8 +55,7 @@ final class PendingActionStore {
 
     init(defaults: UserDefaults? = nil) {
         self.defaults = defaults
-            ?? UserDefaults(suiteName: PendingActionStore.appGroupIdentifier)
-            ?? .standard
+            ?? SharedDefaults.shared
     }
 
     func all(now: Date = Date()) -> [QueuedAction] {

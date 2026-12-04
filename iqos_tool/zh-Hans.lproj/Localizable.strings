@@ -92,6 +92,7 @@
 "Connection failed" = "连接失败";
 "Continue" = "继续";
 "Controls" = "控制";
+"Could not render the image" = "无法生成图片";
 "Count" = "数量";
 "Counted by the device from new, so it includes time before the app" = "由设备从出厂起计数，因此包含使用本应用之前的时间";
 "Counted by the device itself since it was made" = "装置自己从出厂数到现在";

@@ -98,8 +98,7 @@ final class SettingsStore {
 
     init(defaults: UserDefaults? = nil) {
         self.defaults = defaults
-            ?? UserDefaults(suiteName: SettingsStore.appGroupIdentifier)
-            ?? .standard
+            ?? SharedDefaults.shared
     }
 
     func load() -> AppSettings {

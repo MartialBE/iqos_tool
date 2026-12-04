@@ -91,6 +91,7 @@
 "Connection failed" = "Connection failed";
 "Continue" = "Continue";
 "Controls" = "Controls";
+"Could not render the image" = "Could not render the image";
 "Count" = "Count";
 "Counted by the device from new, so it includes time before the app" = "Counted by the device from new, so it includes time before the app";
 "Counted by the device itself since it was made" = "Counted by the device itself since it was made";

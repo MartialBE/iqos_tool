@@ -41,7 +41,10 @@ struct GlassCard<Content: View>: View {
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .glassEffect(
-                state == .on ? .regular.tint(tint.opacity(0.18)).interactive() : .regular,
+                // No `.interactive()`: it asks the glass for per-frame feedback, and a
+                // device card re-renders on every status change - which the system then
+                // reports as "glassEffect() tried to update multiple times per frame".
+                state == .on ? .regular.tint(tint.opacity(0.18)) : .regular,
                 in: .rect(cornerRadius: cornerRadius)
             )
             .overlay {
