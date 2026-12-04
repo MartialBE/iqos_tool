@@ -10,7 +10,14 @@ struct IQOSToolApp: App {
         // is why the manager is a shared instance rather than a @StateObject the view
         // creates later.
         #if os(iOS)
-        BackgroundRefresh.register(manager: DeviceManager.shared)
+        let registered = BackgroundRefresh.register(manager: DeviceManager.shared)
+        DeviceManager.shared.log(
+            registered ? .info : .warning,
+            registered
+                ? "Background refresh handler registered"
+                : "Background refresh handler refused: check BGTaskSchedulerPermittedIdentifiers",
+            deviceID: nil
+        )
         #endif
     }
 

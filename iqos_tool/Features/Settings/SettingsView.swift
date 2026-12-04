@@ -245,7 +245,6 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeading("Diagnostics", subtitle: "What the app can and cannot do here")
                 InfoRow(title: "Shared container", value: UsageStore.isSharedContainerAvailable ? "available" : "missing")
-                InfoRow(title: "Widget snapshot", value: WidgetBridge.fileURL == nil ? "not writable" : "writable")
                 InfoRow(title: "Queued actions", value: "\(manager.pendingActions.count)")
                 InfoRow(title: "Recorded devices", value: "\(manager.ledger.devices.count)")
                 Toggle(
@@ -284,9 +283,17 @@ struct SettingsView: View {
                     }
                     .buttonStyle(.glass)
                 }
-                DisclosureGroup("Recent log") {
+                if !manager.log.isEmpty {
+                    Button(role: .destructive) {
+                        manager.clearLog()
+                    } label: {
+                        Text("Clear log").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glass)
+                }
+                DisclosureGroup("Log (newest first)") {
                     VStack(alignment: .leading, spacing: 6) {
-                        ForEach(manager.log.prefix(40)) { entry in
+                        ForEach(manager.log.prefix(200)) { entry in
                             HStack(alignment: .firstTextBaseline, spacing: 6) {
                                 Text(entry.date.formatted(date: .omitted, time: .standard))
                                     .font(.caption2.monospacedDigit())

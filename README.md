@@ -29,7 +29,7 @@ This app is inspired by and derived from the device-control research in [`haunte
 - Automatically search for known devices when the app opens, then refresh data after connecting.
 - Configure data refresh interval, background refresh, background scan, and auto search.
 - Set a health lock: after a new stick is detected, the device stays locked for as long as a lock period is set.
-- A widget with today's sticks, puffs, cost, battery and streak, for one device or all of them.
+- Read every known device on a timer while the app is open, and the saved log keeps the history of what happened across launches.
 - Supported device controls:
   - Indicator light brightness
   - Battery mode: Performance / Eco
@@ -84,7 +84,11 @@ Feature support depends on the connected device model and firmware. Some control
 | Battery mode                   | Selected models             |
 | Auto Start                     | Selected models             |
 | Smart Gesture                  | Selected models             |
-| Widgets                        | Supported devices (iOS home screen) |
+| Widgets                        | Not shipped in this release |
+
+## Widget Status
+
+The widget extension is still in the project but is no longer built into the app. Sideloaded builds are re-signed with a provisioning profile that does not carry the App Group, so the app and the extension cannot share the snapshot file and the widget showed zeros. Re-enabling it needs a profile with `group.iqos-tool.iqos-tool`.
 
 ## Background Behaviour
 
@@ -103,6 +107,7 @@ iOS decides whether a background refresh or a suspended Bluetooth connection eve
 1. The displayed days-used count may be incorrect. A future release will revisit the diagnostics parsing and display logic.
 2. The health lock can only unlock the device while the app can reach it. The scheduled notification is what gets the app opened in time, so deny notification permission and the lock will wait for your next connection instead.
 3. A new stick is detected from the device's lifetime counters, so consumption that happens while another app or a computer holds the connection is attributed to the first read afterwards.
+4. Reading in the background is bounded by iOS. The app asks for two things: a pending connection per device (with the `bluetooth-central` background mode, iOS wakes the app when the device becomes reachable — that is when it gets read) and an opportunistic `BGAppRefreshTask`. Neither is a timer, both are cancelled if the app is force-quit from the app switcher, and only the foreground reads on a schedule.
 
 ## Requirements
 

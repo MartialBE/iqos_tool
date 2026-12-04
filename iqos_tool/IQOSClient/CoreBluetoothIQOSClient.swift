@@ -21,6 +21,17 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
     /// Called for every disconnect, including connections this object did not make,
     /// so the owner can drop its cached transport instead of timing out on it.
     public var onDisconnect: (@Sendable (UUID, String?) -> Void)?
+    /// Every transport-level line, forwarded so it survives the app being killed.
+    public var onLog: (@Sendable (String) -> Void)?
+    /// Called when a connection completes, including the ones iOS made for us while
+    /// the app was suspended.
+    public var onConnect: (@Sendable (UUID) -> Void)?
+
+    /// Log to the console and to whoever is listening.
+    func note(_ message: String) {
+        print("[IQOS BLE] \(message)")
+        onLog?(message)
+    }
     private var peripherals: [UUID: CBPeripheral] = [:]
     /// Throttles the advertisement flood the duplicate-reporting scan produces.
     private var throttle = AdvertisementThrottle()
@@ -49,13 +60,13 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
                 do {
                     try await self.waitUntilPoweredOn()
                 } catch {
-                    Self.log("Scan skipped: \(error)")
+                    note("Scan skipped: \(error)")
                     self.finishScan(sessionID: sessionID, reason: "unavailable")
                     return
                 }
 
                 guard self.scanSessionID == sessionID else { return }
-                Self.log("Scan started")
+                note("Scan started")
                 self.centralManager.scanForPeripherals(
                     withServices: [CBUUID(string: IQOSProtocol.coreServiceUUID)],
                     options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]
@@ -79,22 +90,26 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
         scanContinuation?.finish()
         scanContinuation = nil
         scanSessionID = nil
-        Self.log("Scan stopped (\(reason))")
+        note("Scan stopped (\(reason))")
     }
 
     public func connect(to discoveredDevice: IQOSDiscoveredDevice, timeout: TimeInterval = 12) async throws -> IQOSDevice {
         try await waitUntilPoweredOn()
-        Self.log("Connect requested: \(discoveredDevice.id.uuidString)")
+        note("Connect requested: \(discoveredDevice.id.uuidString)")
 
         guard let peripheral = peripherals[discoveredDevice.id] else {
-            Self.log("Connect failed: peripheral not found")
+            note("Connect failed: peripheral not found")
             throw IQOSError.deviceNotFound
         }
 
         let connected = try await connectPeripheral(peripheral, timeout: timeout)
 
-        let transport = try await CoreBluetoothIQOSTransport(peripheral: connected, advertisedName: discoveredDevice.name)
-        Self.log("Transport ready: \(connected.identifier.uuidString)")
+        let transport = try await CoreBluetoothIQOSTransport(
+            peripheral: connected,
+            advertisedName: discoveredDevice.name,
+            logSink: onLog
+        )
+        note("Transport ready: \(connected.identifier.uuidString)")
         return IQOSDevice(transport: transport, identifier: connected.identifier, localName: connected.name)
     }
 
@@ -114,7 +129,7 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
                 .first(where: { $0.identifier == identifier })
 
         guard let peripheral else {
-            Self.log("Cannot arm connection: peripheral \(identifier.uuidString) unknown to the system")
+            note("Cannot arm connection: peripheral \(identifier.uuidString) unknown to the system")
             return false
         }
 
@@ -122,17 +137,17 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
         // The transport becomes the peripheral's delegate once it is built on
         // connect; arming only needs the central to hold the attempt.
         if peripheral.state == .connected {
-            Self.log("Armed connection: \(identifier.uuidString) is already connected")
+            note("Armed connection: \(identifier.uuidString) is already connected")
             return true
         }
         centralManager.connect(peripheral, options: nil)
-        Self.log("Armed pending connection: \(identifier.uuidString) (\(localName ?? "-"))")
+        note("Armed pending connection: \(identifier.uuidString) (\(localName ?? "-"))")
         return true
     }
 
     public func connectToKnownDevice(identifier: UUID, localName: String?, timeout: TimeInterval = 12) async throws -> IQOSDevice {
         try await waitUntilPoweredOn()
-        Self.log("Known device connect requested: \(identifier.uuidString)")
+        note("Known device connect requested: \(identifier.uuidString)")
 
         let serviceUUID = CBUUID(string: IQOSProtocol.coreServiceUUID)
         var effectiveLocalName = localName
@@ -147,7 +162,7 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
         }
 
         guard let peripheral else {
-            Self.log("Known device connect failed: peripheral not found")
+            note("Known device connect failed: peripheral not found")
             throw IQOSError.deviceNotFound
         }
 
@@ -155,16 +170,20 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
 
         let connected = peripheral.state == .connected ? peripheral : try await connectPeripheral(peripheral, timeout: timeout)
 
-        let transport = try await CoreBluetoothIQOSTransport(peripheral: connected, advertisedName: effectiveLocalName)
-        Self.log("Known device transport ready: \(connected.identifier.uuidString)")
+        let transport = try await CoreBluetoothIQOSTransport(
+            peripheral: connected,
+            advertisedName: effectiveLocalName,
+            logSink: onLog
+        )
+        note("Known device transport ready: \(connected.identifier.uuidString)")
         return IQOSDevice(transport: transport, identifier: connected.identifier, localName: connected.name ?? effectiveLocalName)
     }
 
     private func scanForKnownDevice(identifier: UUID, localName: String?, timeout: TimeInterval) async -> IQOSDiscoveredDevice? {
-        Self.log("Known device scan fallback started: \(identifier.uuidString)")
+        note("Known device scan fallback started: \(identifier.uuidString)")
         for await discovered in scan(timeout: timeout) {
             if discovered.id == identifier {
-                Self.log("Known device found by identifier during scan fallback")
+                note("Known device found by identifier during scan fallback")
                 stopScan()
                 return discovered
             }
@@ -173,13 +192,13 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
             let discoveredName = discovered.name?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let savedName = localName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             if !savedName.isEmpty, discoveredName == savedName {
-                Self.log("Known device found by local name during scan fallback")
+                note("Known device found by local name during scan fallback")
                 stopScan()
                 return discovered
             }
         }
 
-        Self.log("Known device scan fallback finished without match")
+        note("Known device scan fallback finished without match")
         return nil
     }
 
@@ -191,13 +210,13 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
         let deadline = Date().addingTimeInterval(10)
         while centralManager.state == .unknown || centralManager.state == .resetting {
             guard Date() < deadline else {
-                Self.log("Bluetooth stayed unresolved for 10s; giving up this attempt")
+                note("Bluetooth stayed unresolved for 10s; giving up this attempt")
                 throw IQOSError.bluetoothUnavailable
             }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
         guard centralManager.state == .poweredOn else {
-            Self.log("Bluetooth unavailable: state=\(centralManager.state.rawValue)")
+            note("Bluetooth unavailable: state=\(centralManager.state.rawValue)")
             throw IQOSError.bluetoothUnavailable
         }
     }
@@ -215,12 +234,12 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
             }
 
             let identifier = peripheral.identifier
-            Self.log("Central connect started: \(identifier.uuidString), state=\(peripheral.state.rawValue)")
+            note("Central connect started: \(identifier.uuidString), state=\(peripheral.state.rawValue)")
             let timeoutTask = Task { [weak self, weak peripheral] in
                 try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
                 guard let self, !Task.isCancelled,
                       let attempt = self.connects.removeValue(forKey: identifier) else { return }
-                Self.log("Central connect timed out: \(identifier.uuidString)")
+                note("Central connect timed out: \(identifier.uuidString)")
                 if let peripheral {
                     self.centralManager.cancelPeripheralConnection(peripheral)
                 }
@@ -242,15 +261,11 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
             ?? centralManager.retrievePeripherals(withIdentifiers: [identifier]).first
         return known?.state == .connected
     }
-
-    private static func log(_ message: String) {
-        print("[IQOS BLE] \(message)")
-    }
 }
 
 extension CoreBluetoothIQOSClient: CBCentralManagerDelegate {
     public func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        Self.log("Central state changed: \(central.state.rawValue)")
+        note("Central state changed: \(central.state.rawValue)")
     }
 
     public func centralManager(
@@ -263,7 +278,7 @@ extension CoreBluetoothIQOSClient: CBCentralManagerDelegate {
         guard (name ?? "").uppercased().contains("IQOS") else { return }
 
         peripherals[peripheral.identifier] = peripheral
-        Self.log("Discovered peripheral: \(peripheral.identifier.uuidString), name=\(name ?? "nil"), rssi=\(RSSI)")
+        note("Discovered peripheral: \(peripheral.identifier.uuidString), name=\(name ?? "nil"), rssi=\(RSSI)")
         let device = IQOSDiscoveredDevice(
             id: peripheral.identifier,
             name: name,
@@ -288,20 +303,21 @@ extension CoreBluetoothIQOSClient: CBCentralManagerDelegate {
 
     public func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         let identifier = peripheral.identifier
-        guard let attempt = connects.removeValue(forKey: identifier) else {
+        if let attempt = connects.removeValue(forKey: identifier) {
+            note("Central connected: \(identifier.uuidString)")
+            attempt.timeoutTask.cancel()
+            attempt.continuation.resume()
+        } else {
             // A connection this object did not ask for, e.g. one armed for the
-            // background. The transport that builds on it discovers what it needs.
-            Self.log("Central connected (unrequested): \(identifier.uuidString)")
-            return
+            // background. Nobody is awaiting it, so announce it instead.
+            note("Central connected (armed in the background): \(identifier.uuidString)")
         }
-        Self.log("Central connected: \(identifier.uuidString)")
-        attempt.timeoutTask.cancel()
-        attempt.continuation.resume()
+        onConnect?(identifier)
     }
 
     public func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
         let identifier = peripheral.identifier
-        Self.log("Central failed to connect: \(identifier.uuidString), error=\(String(describing: error))")
+        note("Central failed to connect: \(identifier.uuidString), error=\(String(describing: error))")
         guard let attempt = connects.removeValue(forKey: identifier) else { return }
         attempt.timeoutTask.cancel()
         attempt.continuation.resume(throwing: error ?? IQOSError.transport("failed to connect"))
@@ -309,7 +325,7 @@ extension CoreBluetoothIQOSClient: CBCentralManagerDelegate {
 
     public func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         let identifier = peripheral.identifier
-        Self.log("Central disconnected: \(identifier.uuidString), error=\(String(describing: error))")
+        note("Central disconnected: \(identifier.uuidString), error=\(String(describing: error))")
         if let attempt = connects.removeValue(forKey: identifier) {
             attempt.timeoutTask.cancel()
             attempt.continuation.resume(throwing: error ?? IQOSError.transport("disconnected while connecting"))
@@ -326,6 +342,7 @@ public final class CoreBluetoothIQOSTransport: NSObject, IQOSTransport, @uncheck
 
     private let peripheral: CBPeripheral
     private let advertisedName: String?
+    private let logSink: (@Sendable (String) -> Void)?
     private var batteryCharacteristic: CBCharacteristic?
     private var scpControlCharacteristic: CBCharacteristic?
     private var readContinuations: [CBUUID: CheckedContinuation<[UInt8], Error>] = [:]
@@ -346,9 +363,14 @@ public final class CoreBluetoothIQOSTransport: NSObject, IQOSTransport, @uncheck
     private var writeTimeoutTask: Task<Void, Never>?
     private var discoveryContinuation: CheckedContinuation<Void, Error>?
 
-    public init(peripheral: CBPeripheral, advertisedName: String? = nil) async throws {
+    public init(
+        peripheral: CBPeripheral,
+        advertisedName: String? = nil,
+        logSink: (@Sendable (String) -> Void)? = nil
+    ) async throws {
         self.peripheral = peripheral
         self.advertisedName = advertisedName
+        self.logSink = logSink
         super.init()
         peripheral.delegate = self
         try await discover()
@@ -602,15 +624,15 @@ extension CoreBluetoothIQOSTransport: CBPeripheralDelegate {
     /// dropped without disturbing the pending request.
     private func handleNotification(_ raw: [UInt8]) {
         guard let frame = IQOSFrame(raw: raw) else {
-            Self.log("Dropped undecodable frame: \(Self.hex(raw))")
+            note("Dropped undecodable frame: \(Self.hex(raw))")
             return
         }
         guard let pending = pendingReply else {
-            Self.log("Dropped unsolicited frame for register \(Self.hex(frame.register))")
+            note("Dropped unsolicited frame for register \(Self.hex(frame.register))")
             return
         }
         guard pending.register == frame.register else {
-            Self.log(
+            note(
                 "Dropped frame for register \(Self.hex(frame.register)), "
                     + "waiting for \(Self.hex(pending.register))"
             )
@@ -630,8 +652,9 @@ extension CoreBluetoothIQOSTransport: CBPeripheralDelegate {
         bytes.map { String(format: "%02x", $0) }.joined(separator: " ")
     }
 
-    private static func log(_ message: String) {
+    func note(_ message: String) {
         print("[IQOS BLE] \(message)")
+        logSink?(message)
     }
 
     public func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {

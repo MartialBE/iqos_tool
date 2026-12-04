@@ -62,7 +62,7 @@ struct RootView: View {
             }
         }
         .task {
-            manager.refreshAll()
+            manager.enterForeground()
         }
     }
 }

@@ -60,6 +60,27 @@ final class SettingsAndNamingTests: XCTestCase {
         XCTAssertEqual(ledger.device(id: "A")?.totals.sticks, 1)
     }
 
+    func testLogSurvivesARelaunchAndStaysBounded() {
+        let defaults = UserDefaults(suiteName: "log.\(UUID().uuidString)")!
+        let store = LogStore(defaults: defaults)
+        store.append(IQOSLogEntry(kind: .warning, deviceID: "A", message: "first"))
+        store.append(IQOSLogEntry(kind: .success, deviceID: "A", message: "second"))
+
+        let reopened = LogStore(defaults: defaults).load()
+        XCTAssertEqual(reopened.count, 2)
+        XCTAssertEqual(reopened.first?.message, "second", "newest first")
+
+        for index in 0..<(LogStore.capacity + 5) {
+            store.append(IQOSLogEntry(kind: .info, deviceID: nil, message: "entry \(index)"))
+        }
+        let capped = LogStore(defaults: defaults).load()
+        XCTAssertEqual(capped.count, LogStore.capacity)
+        XCTAssertEqual(capped.first?.message, "entry \(LogStore.capacity + 4)")
+
+        XCTAssertFalse(IQOSLogEntry.Kind.info.isAlwaysKept, "narration needs debug logging")
+        XCTAssertTrue(IQOSLogEntry.Kind.failure.isAlwaysKept, "problems are always kept")
+    }
+
     func testLifetimeQuerySeparatesDeviceTotalsFromRecordedUsage() {
         let now = Date()
         var ledger = UsageLedger.empty

@@ -16,7 +16,12 @@ enum BackgroundRefresh {
     static let taskIdentifier = "iqos-tool.iqos-tool.refresh"
 
     /// Register the handler. Must run before `application(_:didFinishLaunching)`.
-    static func register(manager: DeviceManager) {
+    ///
+    /// Registration needs the identifier in `BGTaskSchedulerPermittedIdentifiers` and
+    /// the `fetch` background mode; without both it quietly returns false and the
+    /// task never runs, which is why this reports back instead of swallowing it.
+    @discardableResult
+    static func register(manager: DeviceManager) -> Bool {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: taskIdentifier, using: nil) { task in
             guard let refreshTask = task as? BGAppRefreshTask else {
                 task.setTaskCompleted(success: false)
@@ -26,14 +31,16 @@ enum BackgroundRefresh {
         }
     }
 
-    /// Ask for the next opportunistic wake-up.
-    static func schedule(earliestAfter seconds: TimeInterval = 20 * 60) {
+    /// Ask for the next opportunistic wake-up. Returns why it did not work, if it
+    /// did not.
+    static func schedule(earliestAfter seconds: TimeInterval = 20 * 60) -> String? {
         let request = BGAppRefreshTaskRequest(identifier: taskIdentifier)
         request.earliestBeginDate = Date(timeIntervalSinceNow: seconds)
         do {
             try BGTaskScheduler.shared.submit(request)
+            return nil
         } catch {
-            print("[IQOS] Background refresh not scheduled: \(error.localizedDescription)")
+            return error.localizedDescription
         }
     }
 

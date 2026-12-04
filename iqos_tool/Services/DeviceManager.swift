@@ -23,7 +23,12 @@ final class DeviceManager: ObservableObject {
     @Published private(set) var log: [LogEntry] = []
     @Published private(set) var isScanning = false
     @Published var settings: AppSettings {
-        didSet { settingsStore.save(settings) }
+        didSet {
+            settingsStore.save(settings)
+            if oldValue.autoRefreshInterval != settings.autoRefreshInterval {
+                startRefreshLoop()
+            }
+        }
     }
 
     /// Everything the app knows about one device, for the UI.
@@ -47,17 +52,7 @@ final class DeviceManager: ObservableObject {
         static let unknown = DeviceStatus()
     }
 
-    struct LogEntry: Identifiable, Equatable, Sendable {
-        enum Kind: String, Sendable {
-            case info, success, warning, failure
-        }
-
-        let id = UUID()
-        let date: Date
-        let kind: Kind
-        let deviceID: String?
-        let message: String
-    }
+    typealias LogEntry = IQOSLogEntry
 
     /// One instance for the app: the background handler registered at launch and
     /// the SwiftUI environment must be the same object.
@@ -70,10 +65,15 @@ final class DeviceManager: ObservableObject {
     private let settingsStore: SettingsStore
     private let pendingStore: PendingActionStore
     private let healthLockStore: HealthLockStore
+    private let logStore: LogStore
 
     private var liveDevices: [String: IQOSDevice] = [:]
     private var workChains: [String: Task<Void, Never>] = [:]
     private var scanTask: Task<Void, Never>?
+    /// The foreground refresh loop. Without it the app read once when a screen
+    /// appeared and then sat on a connection doing nothing, which is why the counts
+    /// only moved after a relaunch.
+    private var refreshLoop: Task<Void, Never>?
     /// Serialises ledger writes so a background refresh cannot interleave with a
     /// foreground one and drop a delta.
     private var isPersisting = false
@@ -82,14 +82,17 @@ final class DeviceManager: ObservableObject {
         deviceStore: KnownDeviceStore = KnownDeviceStore(),
         settingsStore: SettingsStore = SettingsStore(),
         pendingStore: PendingActionStore = PendingActionStore(),
-        healthLockStore: HealthLockStore = HealthLockStore()
+        healthLockStore: HealthLockStore = HealthLockStore(),
+        logStore: LogStore = LogStore()
     ) {
         self.deviceStore = deviceStore
         self.settingsStore = settingsStore
         self.pendingStore = pendingStore
         self.healthLockStore = healthLockStore
+        self.logStore = logStore
         self.settings = settingsStore.load()
         self.knownDevices = deviceStore.all()
+        self.log = logStore.load()
         self.pendingActions = pendingStore.all()
         self.ledger = UsageStore.load()
         migrateLegacyHistoryIfNeeded()
@@ -98,6 +101,19 @@ final class DeviceManager: ObservableObject {
         client.onDisconnect = { [weak self] identifier, reason in
             Task { @MainActor [weak self] in
                 self?.handleDisconnect(identifier, reason: reason)
+            }
+        }
+        // iOS waking the app for a pending connect used to end in a log line and
+        // nothing else: the app was handed a live device and went back to sleep
+        // without reading it. This is the whole point of the background mode.
+        client.onConnect = { [weak self] identifier in
+            Task { @MainActor [weak self] in
+                self?.handleConnect(identifier)
+            }
+        }
+        client.onLog = { [weak self] message in
+            Task { @MainActor [weak self] in
+                self?.log(.info, "BLE: \(message)", deviceID: nil)
             }
         }
         refreshStatusCache()
@@ -184,6 +200,7 @@ final class DeviceManager: ObservableObject {
     /// Queue a read cycle for one device. Repeated calls coalesce: the chain runs
     /// them in order, and a device that is busy simply reads twice.
     func refresh(_ id: String) {
+        guard statuses[id]?.isBusy != true else { return }
         enqueueWork(for: id) { [weak self] in
             await self?.performRefresh(id)
         }
@@ -191,6 +208,7 @@ final class DeviceManager: ObservableObject {
 
     private func performRefresh(_ id: String) async {
         guard let known = knownDevices.first(where: { $0.id == id }) else { return }
+        let started = Date()
         updateStatus(id) { $0.isBusy = true; $0.lastError = nil }
 
         do {
@@ -245,6 +263,14 @@ final class DeviceManager: ObservableObject {
                 status.healthLockRemaining = nil
             }
             statuses[id] = status
+            let elapsed = String(format: "%.1fs", Date().timeIntervalSince(started))
+            log(
+                .info,
+                "Read in \(elapsed): battery \(status.battery.map { "\($0)%" } ?? "?"), "
+                    + "brightness \(status.brightnessPercent.map { "\($0)%" } ?? "?"), "
+                    + "firmware \(status.firmware ?? "?")",
+                deviceID: id
+            )
 
             if let index = knownDevices.firstIndex(where: { $0.id == id }) {
                 knownDevices[index].lastSeen = Date()
@@ -253,7 +279,6 @@ final class DeviceManager: ObservableObject {
                 }
                 deviceStore.save(knownDevices)
             }
-            writeWidgetSnapshot()
         } catch {
             liveDevices[id] = nil
             updateStatus(id) {
@@ -261,7 +286,8 @@ final class DeviceManager: ObservableObject {
                 $0.isReachable = false
                 $0.lastError = Self.describe(error)
             }
-            log(.warning, "Unreachable: \(Self.describe(error))", deviceID: id)
+            let elapsed = String(format: "%.1fs", Date().timeIntervalSince(started))
+            log(.warning, "Unreachable after \(elapsed): \(Self.describe(error))", deviceID: id)
         }
     }
 
@@ -462,18 +488,48 @@ final class DeviceManager: ObservableObject {
     /// known device so iOS can wake the app when a device becomes reachable, and ask
     /// for an opportunistic refresh.
     func enterBackground() {
+        stopRefreshLoop()
         guard settings.backgroundRefreshEnabled else { return }
         armPendingConnections()
         #if os(iOS)
-        BackgroundRefresh.schedule(earliestAfter: TimeInterval(settings.autoRefreshInterval))
+        if let failure = BackgroundRefresh.schedule(earliestAfter: TimeInterval(settings.autoRefreshInterval)) {
+            log(.warning, "Background refresh refused by iOS: \(failure)", deviceID: nil)
+        } else {
+            log(.info, "Background refresh requested", deviceID: nil)
+        }
         #endif
         log(.info, "Background watching \(knownDevices.count) device(s)", deviceID: nil)
     }
 
-    /// Called when the app returns: retry everything that was deferred.
+    /// Called when the app returns: retry everything that was deferred, and start
+    /// reading on a timer while the app is actually open.
     func enterForeground() {
         drainAllPending()
         refreshAll()
+        startRefreshLoop()
+    }
+
+    /// Read every known device on `autoRefreshInterval` while the app is in front.
+    ///
+    /// iOS does not let a suspended app poll a BLE device, but a visible one can read
+    /// as often as it likes, and that is the interval the settings screen has always
+    /// promised. The loop is cancelled the moment the app leaves the foreground.
+    func startRefreshLoop() {
+        stopRefreshLoop()
+        let interval = TimeInterval(max(settings.autoRefreshInterval, 30))
+        refreshLoop = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
+                guard !Task.isCancelled, let self else { return }
+                self.refreshAll()
+            }
+        }
+        log(.info, "Refreshing every \(Int(interval))s while open", deviceID: nil)
+    }
+
+    func stopRefreshLoop() {
+        refreshLoop?.cancel()
+        refreshLoop = nil
     }
 
     /// Arm the pending connects that let iOS resume the app on a device event.
@@ -576,6 +632,19 @@ final class DeviceManager: ObservableObject {
         return device
     }
 
+    /// A connection completed. If it was iOS waking us for a pending connect, the app
+    /// is only awake for seconds: read the device now, before it is suspended again.
+    private func handleConnect(_ identifier: UUID) {
+        let id = identifier.uuidString
+        guard let device = knownDevices.first(where: { $0.id == id }) else { return }
+        log(.info, "Connected\(liveDevices[id] == nil ? " in the background" : "")", deviceID: id)
+        updateStatus(id) { $0.isReachable = true; $0.lastError = nil }
+        refresh(id)
+        if device.isAutoRefreshEnabled, settings.backgroundRefreshEnabled {
+            armPendingConnections()
+        }
+    }
+
     private func handleDisconnect(_ identifier: UUID, reason: String?) {
         let id = identifier.uuidString
         guard knownDevices.contains(where: { $0.id == id }) else { return }
@@ -603,7 +672,6 @@ final class DeviceManager: ObservableObject {
         deviceStore.save(knownDevices)
         ledger.rename(id: id, to: knownDevices[index].displayName)
         UsageStore.save(ledger)
-        writeWidgetSnapshot()
         log(.success, "Renamed to \(knownDevices[index].displayName)", deviceID: id)
     }
 
@@ -659,44 +727,24 @@ final class DeviceManager: ObservableObject {
         }
     }
 
-    private func writeWidgetSnapshot() {
-        let now = Date()
-        let calendar = Calendar.current
-        let dayInterval = calendar.dateInterval(of: .day, for: now)
-        let weekInterval = calendar.dateInterval(of: .weekOfYear, for: now)
-        let monthInterval = calendar.dateInterval(of: .month, for: now)
-
-        let snapshot = WidgetSnapshot(
-            generatedAt: now,
-            today: dayInterval.map { totals(interval: $0, deviceID: nil) } ?? .zero,
-            week: weekInterval.map { totals(interval: $0, deviceID: nil) } ?? .zero,
-            month: monthInterval.map { totals(interval: $0, deviceID: nil) } ?? .zero,
-            streakDays: dayInterval.map {
-                insights(interval: $0, deviceID: nil).streakDays
-            } ?? 0,
-            isPriced: settings.isPriced,
-            devices: knownDevices.map { device in
-                WidgetSnapshot.DeviceLine(
-                    id: device.id,
-                    name: device.displayName,
-                    battery: statuses[device.id]?.battery,
-                    isReachable: statuses[device.id]?.isReachable ?? false
-                )
-            }
-        )
-        WidgetBridge.write(snapshot)
-    }
-
     func log(_ kind: LogEntry.Kind, _ message: String, deviceID: String?) {
-        // Always to the console; the in-app buffer only while debug logging is on, so
-        // it is not silently growing for someone who never looks at it.
-        if settings.debugLoggingEnabled {
-            log.insert(LogEntry(date: Date(), kind: kind, deviceID: deviceID, message: message), at: 0)
-            if log.count > 300 {
-                log.removeLast(log.count - 300)
+        // Console always; the buffer only for what stays useful later. Problems and
+        // outcomes survive a relaunch, narration needs debug logging — so a user who
+        // never turned it on still has evidence when something breaks.
+        let entry = IQOSLogEntry(kind: kind, deviceID: deviceID, message: message)
+        if kind.isAlwaysKept || settings.debugLoggingEnabled {
+            log.insert(entry, at: 0)
+            if log.count > LogStore.capacity {
+                log.removeLast(log.count - LogStore.capacity)
             }
+            logStore.append(entry)
         }
         print("[IQOS] \(kind.rawValue.uppercased()) \(deviceID.map { "(\($0.prefix(8))) " } ?? "")\(message)")
+    }
+
+    func clearLog() {
+        logStore.clear()
+        log = []
     }
 
     /// Everything that would help someone else reproduce a problem, as plain text.

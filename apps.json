@@ -15,6 +15,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.0.2",
+          "buildVersion": "9",
+          "date": "2026-12-04",
+          "localizedDescription": "Reads known devices on a timer while the app is open, wakes up to read when iOS reports a device reachable, keeps the log across launches with BLE detail, and stops shipping the widget, which could never read the app's data on a sideloaded build.",
+          "downloadURL": "https://github.com/jonas7414/iqos_tool_ios_app/releases/download/v2.0.2/iqos_tool-v2.0.2.ipa",
+          "size": 2623727,
+          "minOSVersion": "26.4"
+        },
+        {
           "version": "2.0.1",
           "buildVersion": "8",
           "date": "2026-12-03",
@@ -63,6 +72,13 @@
     }
   ],
   "news": [
+    {
+      "title": "IQ Tool 2.0.2",
+      "identifier": "iq-tool-2.0.2",
+      "caption": "Live refresh while open, richer saved logs, background wake-ups that actually read, widget removed.",
+      "date": "2026-12-04",
+      "tintColor": "0A84FF"
+    },
     {
       "title": "IQ Tool 2.0.1",
       "identifier": "iq-tool-2.0.1",

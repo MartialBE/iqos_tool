@@ -47,6 +47,11 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>bluetooth-central</string>
+		<string>fetch</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>iqos-tool.iqos-tool.refresh</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
