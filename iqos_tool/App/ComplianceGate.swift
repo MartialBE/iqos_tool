@@ -87,6 +87,7 @@ struct ComplianceGateView: View {
             .containerRelativeFrame(.vertical, alignment: .center)
         }
         .background(BackgroundWash())
+        .sensoryFeedback(.impact(weight: .light), trigger: step)
     }
 
     private var regionStep: some View {
@@ -98,7 +99,7 @@ struct ComplianceGateView: View {
 
             VStack(spacing: 10) {
                 Button {
-                    withAnimation(.smooth(duration: 0.25)) { step = .age }
+                    withAnimation(Motion.pop) { step = .age }
                 } label: {
                     Text("Yes").frame(maxWidth: .infinity)
                 }
