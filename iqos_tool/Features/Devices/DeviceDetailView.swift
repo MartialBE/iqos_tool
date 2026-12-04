@@ -1,7 +1,11 @@
 import SwiftUI
 
-/// One device: card controls that say on/off by their edge, the numbers behind
-/// them, and whatever the app still owes the device.
+/// One device: the numbers it reported, the settings it accepts, and whatever the app
+/// still owes it.
+///
+/// Settings the device accepts are real `Toggle`s. A button styled to look like a card
+/// switch cannot be read by VoiceOver as a switch, does not get the system's press and
+/// drag behaviour, and cannot show the mixed "not read yet" state.
 struct DeviceDetailView: View {
     @EnvironmentObject private var manager: DeviceManager
     let deviceID: String
@@ -26,8 +30,9 @@ struct DeviceDetailView: View {
     var body: some View {
         ScrollView {
             if let device {
-                VStack(spacing: 14) {
+                VStack(spacing: Metric.stackSpacing) {
                     header(device)
+                    statusPills
                     controls(device)
                     healthLockCard(device)
                     lifetimeCard(device)
@@ -35,14 +40,17 @@ struct DeviceDetailView: View {
                     pendingCard
                     logCard
                 }
-                .padding(16)
+                .padding(.horizontal, Metric.screenPadding)
+                .padding(.vertical, Metric.rowSpacing)
             } else {
-                Text("This device is no longer in the list.")
-                    .foregroundStyle(.secondary)
-                    .padding(24)
+                ContentUnavailableView(
+                    "This device is no longer in the list.",
+                    systemImage: "questionmark.circle"
+                )
             }
         }
-        .navigationTitle(device?.displayName ?? "Device")
+        .background(Palette.screen)
+        .navigationTitle(device?.displayName ?? String(localized: "Device"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -58,11 +66,21 @@ struct DeviceDetailView: View {
                 .disabled(status.isBusy)
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    renameText = device?.customName ?? ""
-                    isShowingRename = true
+                Menu {
+                    Button {
+                        renameText = device?.customName ?? ""
+                        isShowingRename = true
+                    } label: {
+                        Label("Rename", systemImage: "pencil")
+                    }
+                    Toggle(isOn: Binding(
+                        get: { device?.isAutoRefreshEnabled ?? false },
+                        set: { manager.setAutoRefresh($0, for: deviceID) }
+                    )) {
+                        Label("Refresh in background", systemImage: "arrow.triangle.2.circlepath")
+                    }
                 } label: {
-                    Label("Rename", systemImage: "pencil")
+                    Label("More", systemImage: "ellipsis.circle")
                 }
             }
         }
@@ -87,47 +105,70 @@ struct DeviceDetailView: View {
 
     private func header(_ device: KnownDevice) -> some View {
         Card(state: status.isReachable ? .on : .off, tint: .green) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 16) {
-                    ZStack {
-                        StatusRing(progress: Double(status.battery ?? 0) / 100, tint: .green, lineWidth: 7)
+            VStack(alignment: .leading, spacing: Metric.rowSpacing) {
+                HStack(spacing: Metric.screenPadding) {
+                    StatusRing(
+                        progress: Double(status.battery ?? 0) / 100,
+                        tint: status.isReachable ? .green : .secondary,
+                        diameter: 60,
+                        lineWidth: 6
+                    )
+                    .overlay {
                         VStack(spacing: 0) {
                             Text(status.battery.map { "\($0)" } ?? "–")
-                                .font(.headline.monospacedDigit())
-                            Text("%").font(.caption2).foregroundStyle(.secondary)
+                                .font(.title3.weight(.semibold).monospacedDigit())
+                            Text("%")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .opacity(status.battery == nil ? 0 : 1)
                         }
                     }
-                    .frame(width: 68, height: 68)
+                    .accessibilityElement()
+                    .accessibilityLabel("Battery")
+                    .accessibilityValue(LocalizedStringKey(status.battery.map { "\($0)%" } ?? "Not read yet"))
 
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(device.model.rawValue)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: device.model.rawValue)
                             .font(.subheadline.weight(.semibold))
-                        Text(status.lastRead.map { "Read \($0.formatted(date: .omitted, time: .shortened))" } ?? "Not read yet")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        Text(
+                            status.lastRead.map { "Read \($0.formatted(date: .omitted, time: .shortened))" }
+                                ?? String(localized: "Not read yet")
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                         if let error = status.lastError {
                             Text(error)
-                                .font(.caption2)
+                                .font(.caption)
                                 .foregroundStyle(.red)
                                 .lineLimit(2)
                         }
                     }
                     Spacer(minLength: 0)
                 }
+            }
+        }
+    }
 
-                HStack(spacing: 6) {
-                    StatusPill(
-                        text: status.isReachable ? "Connected" : "Out of range",
-                        systemImage: status.isReachable ? "checkmark.circle" : "wifi.slash",
-                        tone: status.isReachable ? .success : .neutral
-                    )
-                    if status.isLocked == true {
-                        StatusPill(text: "Locked", systemImage: "lock.fill", tone: .warning)
-                    }
-                    if !pending.isEmpty {
-                        StatusPill(text: "\(pending.count) queued", systemImage: "clock", tone: .warning)
-                    }
+    /// Connection, lock and queue in one row, so the header card holds only figures.
+    @ViewBuilder
+    private var statusPills: some View {
+        let lockIsOn = status.isLocked == true
+        if !status.isReachable || lockIsOn || !pending.isEmpty {
+            HStack(spacing: 6) {
+                if !status.isReachable {
+                    StatusPill(text: "Out of range", systemImage: "wifi.slash", tone: .neutral)
                 }
+                if lockIsOn {
+                    StatusPill(text: "Locked", systemImage: "lock.fill", tone: .warning)
+                }
+                if !pending.isEmpty {
+                    StatusPill(
+                        text: "\(pending.count) queued",
+                        systemImage: "clock",
+                        tone: .warning
+                    )
+                }
+                Spacer(minLength: 0)
             }
         }
     }
@@ -135,157 +176,167 @@ struct DeviceDetailView: View {
     // MARK: - Controls
 
     private func controls(_ device: KnownDevice) -> some View {
-        VStack(spacing: 12) {
-            if device.model.supports(.brightness) {
-                brightnessCard
-            }
-            if device.model.supports(.autoStart) {
-                ToggleGlassCard(
-                    title: "Auto Start",
-                    subtitle: "Starts heating when you insert a stick",
-                    systemImage: "bolt.fill",
-                    tint: .yellow,
-                    isOn: status.autoStart,
-                    isBusy: status.isBusy,
-                    supported: true
-                ) { enabled in
-                    manager.setAutoStart(enabled, for: deviceID)
+        Card(padding: 0) {
+            VStack(spacing: 0) {
+                if device.model.supports(.brightness) {
+                    brightnessSection
                 }
-            }
-            if device.model.supports(.flexPuff) {
-                ToggleGlassCard(
-                    title: "FlexPuff",
-                    subtitle: "Extra puffs from FlexPuff sticks",
-                    systemImage: "wind",
-                    tint: .teal,
-                    isOn: status.flexPuff,
-                    isBusy: status.isBusy,
-                    supported: true
-                ) { enabled in
-                    manager.setFlexPuff(enabled, for: deviceID)
-                }
-            }
-            if device.model.supports(.deviceLock) {
-                lockCard
-            }
-        }
-    }
-
-    private var brightnessCard: some View {
-        let isOn = (status.brightnessPercent ?? 0) > 0
-        return Card(state: isOn ? .on : .off, tint: .orange) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Label("Indicator Light", systemImage: "light.max")
-                        .font(.subheadline.weight(.semibold))
-                    Spacer()
-                    Text("\(Int(brightnessDraft.rounded()))%")
-                        .font(.headline.monospacedDigit())
-                        .contentTransition(.numericText())
-                        .foregroundStyle(isOn ? .orange : .secondary)
-                }
-                Slider(
-                    value: $brightnessDraft,
-                    in: 0...100,
-                    step: 5,
-                    onEditingChanged: { editing in
-                        isEditingBrightness = editing
-                        if !editing {
-                            manager.setBrightness(Int(brightnessDraft.rounded()), for: deviceID)
-                        }
+                if device.model.supports(.autoStart) {
+                    if device.model.supports(.brightness) { Divider().padding(.leading, 46) }
+                    Toggle(isOn: Binding(
+                        get: { status.autoStart ?? false },
+                        set: { manager.setAutoStart($0, for: deviceID) }
+                    )) {
+                        SettingLabel(
+                            title: "Auto Start",
+                            subtitle: "Starts heating when you insert a stick",
+                            systemImage: "bolt.fill",
+                            tint: .yellow
+                        )
                     }
-                )
-                .tint(.orange)
-                .disabled(status.isBusy)
-                if status.brightnessPercent == nil {
-                    Text("Not read yet — the value shown is the last one you set.")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                    .disabled(status.isBusy)
+                    .disabled(status.autoStart == nil)
+                    .settingRow()
+                }
+                if device.model.supports(.flexPuff) {
+                    Divider().padding(.leading, 46)
+                    Toggle(isOn: Binding(
+                        get: { status.flexPuff ?? false },
+                        set: { manager.setFlexPuff($0, for: deviceID) }
+                    )) {
+                        SettingLabel(
+                            title: "FlexPuff",
+                            subtitle: "Extra puffs from FlexPuff sticks",
+                            systemImage: "wind",
+                            tint: .teal
+                        )
+                    }
+                    .disabled(status.isBusy)
+                    .disabled(status.flexPuff == nil)
+                    .settingRow()
+                }
+                if device.model.supports(.deviceLock) {
+                    Divider().padding(.leading, 46)
+                    lockRow
                 }
             }
         }
     }
 
-    private var lockCard: some View {
-        let locked = status.isLocked
-        return Card(state: locked == true ? .on : .off, tint: .red) {
+    private var brightnessSection: some View {
+        let isOn = (status.brightnessPercent ?? 0) > 0
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Label("Device Lock", systemImage: locked == true ? "lock.fill" : "lock.open")
-                        .font(.subheadline.weight(.semibold))
-                    Text(locked == true ? "The device will not heat until unlocked" : "Device is unlocked")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                SettingIcon(systemImage: "light.max", tint: .orange)
+                Text("Indicator Light")
+                    .font(.body)
+                Spacer(minLength: 8)
+                Text("\(Int(brightnessDraft.rounded()))%")
+                    .font(.body.monospacedDigit())
+                    .contentTransition(.numericText())
+                    .foregroundStyle(isOn ? Color.orange : .secondary)
+            }
+            Slider(
+                value: $brightnessDraft,
+                in: 0...100,
+                step: 5,
+                onEditingChanged: { editing in
+                    isEditingBrightness = editing
+                    if !editing {
+                        manager.setBrightness(Int(brightnessDraft.rounded()), for: deviceID)
+                    }
                 }
-                Spacer()
-                Button {
-                    manager.setLocked(!(locked ?? false), for: deviceID)
-                } label: {
-                    Text(locked == true ? "Unlock" : "Lock")
-                        .frame(minWidth: 76)
-                }
-                .buttonStyle(.glass)
-                .disabled(status.isBusy)
+            )
+            .tint(.orange)
+            .disabled(status.isBusy)
+            .padding(.leading, 34)
+            if status.brightnessPercent == nil {
+                Text("Not read yet — the value shown is the last one you set.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 34)
             }
         }
+        .padding(.horizontal, Metric.cardPadding)
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var lockRow: some View {
+        let locked = status.isLocked == true
+        return HStack(spacing: 12) {
+            SettingIcon(systemImage: locked ? "lock.fill" : "lock.open", tint: .red)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Device Lock")
+                    .font(.body)
+                Text(locked ? "The device will not heat until unlocked" : "Device is unlocked")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Button(locked ? "Unlock" : "Lock") {
+                manager.setLocked(!locked, for: deviceID)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(status.isBusy)
+        }
+        .settingRow()
     }
 
     private func healthLockCard(_ device: KnownDevice) -> some View {
-        guard let deadline = status.healthLockDeadline, deadline > Date() else { return AnyView(EmptyView()) }
-        return AnyView(
-            Card(state: .on, tint: .pink) {
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Label("Health lock", systemImage: "figure.cooldown")
-                            .font(.subheadline.weight(.semibold))
-                        TimelineView(.periodic(from: .now, by: 1)) { context in
-                            Text("Unlocks at \(deadline.formatted(date: .omitted, time: .shortened)) · \(HealthLockPolicy.countdown(until: deadline, now: context.date))")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
+        Group {
+            if let deadline = status.healthLockDeadline, deadline > Date() {
+                Card(state: .on, tint: .pink) {
+                    HStack(spacing: 12) {
+                        SettingIcon(systemImage: "figure.cooldown", tint: .pink)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Health lock")
+                                .font(.subheadline.weight(.semibold))
+                            TimelineView(.periodic(from: .now, by: 1)) { context in
+                                Text("Unlocks at \(deadline.formatted(date: .omitted, time: .shortened)) · \(HealthLockPolicy.countdown(until: deadline, now: context.date))")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                            }
                         }
+                        Spacer(minLength: 8)
+                        Button("Release") {
+                            // Clear the local lock and its reminder, then tell the device.
+                            manager.releaseHealthLock(for: device.id)
+                            manager.setLocked(false, for: device.id)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                     }
-                    Spacer()
-                    Button("Release") {
-                        // Clear the local lock and its reminder, then tell the device.
-                        manager.releaseHealthLock(for: device.id)
-                        manager.setLocked(false, for: device.id)
-                    }
-                    .buttonStyle(.glass)
                 }
             }
-        )
+        }
     }
 
     // MARK: - Information
 
     private func infoCard(_ device: KnownDevice) -> some View {
         Card {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: Metric.rowSpacing) {
                 SectionHeading("Device information")
                 InfoRow(title: "Name", value: device.displayName)
+                Divider()
                 InfoRow(title: "Model", value: device.model.rawValue)
-                InfoRow(title: "Serial number", value: device.displaySerial ?? "not reported", monospaced: true)
+                Divider()
+                InfoRow(title: "Serial number", value: device.displaySerial ?? String(localized: "not reported"), monospaced: true)
                 if let gattSerial = status.serialNumber, gattSerial != device.displaySerial {
+                    Divider()
                     InfoRow(title: "Bluetooth serial", value: gattSerial, monospaced: true)
                 }
-                InfoRow(title: "Product number", value: status.productNumber ?? "not reported", monospaced: true)
-                InfoRow(title: "Firmware", value: status.firmware ?? "not reported", monospaced: true)
-                InfoRow(title: "Temperature", value: status.temperature.map { String(format: "%.1f °C", $0) } ?? "not reported")
-                InfoRow(title: "Battery", value: status.battery.map { "\($0)%" } ?? "not reported")
-                InfoRow(
-                    title: "Last read",
-                    value: status.lastRead.map { $0.formatted(date: .abbreviated, time: .standard) } ?? "never"
-                )
-                InfoRow(title: "Auto refresh", value: device.isAutoRefreshEnabled ? "on" : "off")
-                Toggle(
-                    "Refresh in background",
-                    isOn: Binding(
-                        get: { device.isAutoRefreshEnabled },
-                        set: { manager.setAutoRefresh($0, for: deviceID) }
-                    )
-                )
-                .font(.footnote)
+                Divider()
+                InfoRow(title: "Product number", value: status.productNumber ?? String(localized: "not reported"), monospaced: true)
+                Divider()
+                InfoRow(title: "Firmware", value: status.firmware ?? String(localized: "not reported"), monospaced: true)
+                Divider()
+                InfoRow(title: "Temperature", value: status.temperature.map { String(format: "%.1f °C", $0) } ?? String(localized: "not reported"))
+                Divider()
+                InfoRow(title: "Last read", value: status.lastRead.map { $0.formatted(date: .abbreviated, time: .standard) } ?? String(localized: "never"))
             }
         }
     }
@@ -298,14 +349,15 @@ struct DeviceDetailView: View {
     private func lifetimeCard(_ device: KnownDevice) -> some View {
         let entry = manager.ledger.device(id: device.id)
         let counters = entry?.lastCounters
-        return Card(tint: .purple) {
-            VStack(alignment: .leading, spacing: 10) {
+
+        return Card {
+            VStack(alignment: .leading, spacing: Metric.rowSpacing) {
                 SectionHeading(
                     "Lifetime on the device",
                     subtitle: "Counted by the device itself, from new"
                 )
                 if let counters {
-                    HStack(spacing: 18) {
+                    HStack(alignment: .top, spacing: Metric.screenPadding) {
                         lifetimeMetric(String(counters.sticks), unit: "sticks")
                         lifetimeMetric(String(counters.puffs), unit: "puffs")
                         lifetimeMetric(
@@ -344,11 +396,9 @@ struct DeviceDetailView: View {
 
     private var pendingCard: some View {
         Group {
-            if pending.isEmpty {
-                EmptyView()
-            } else {
+            if !pending.isEmpty {
                 Card(state: .on, tint: .orange) {
-                    VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: Metric.rowSpacing) {
                         SectionHeading("Queued until the device is free", subtitle: "Applied on the next connection")
                         ForEach(pending) { action in
                             HStack {
@@ -367,7 +417,7 @@ struct DeviceDetailView: View {
                         } label: {
                             Text("Try now").frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.glass)
+                        .buttonStyle(.bordered)
                     }
                 }
             }
@@ -377,9 +427,7 @@ struct DeviceDetailView: View {
     private var logCard: some View {
         let entries = manager.log.filter { $0.deviceID == deviceID }.prefix(8)
         return Group {
-            if entries.isEmpty {
-                EmptyView()
-            } else {
+            if !entries.isEmpty {
                 Card {
                     VStack(alignment: .leading, spacing: 8) {
                         SectionHeading("Recent activity")
@@ -409,58 +457,51 @@ struct DeviceDetailView: View {
     }
 }
 
-/// A card that reads as a switch: the edge lights up when the setting is on.
-struct ToggleGlassCard: View {
+// MARK: - Row pieces
 
-    let title: LocalizedStringKey
-    let subtitle: LocalizedStringKey
+/// The icon in a settings row: a fixed-size tinted glyph in a column, so the titles
+/// of every row line up whether or not their icon is wide.
+struct SettingIcon: View {
     let systemImage: String
     var tint: Color = .accentColor
-    let isOn: Bool?
-    let isBusy: Bool
-    let supported: Bool
-    let onChange: (Bool) -> Void
-
-    private var cardState: CardState {
-        guard supported else { return .unknown }
-        switch isOn {
-        case .some(true): return .on
-        case .some(false): return .off
-        case .none: return .unknown
-        }
-    }
 
     var body: some View {
-        Card(state: cardState, tint: tint) {
-            Button {
-                onChange(!(isOn ?? false))
-            } label: {
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Label(title, systemImage: systemImage)
-                            .font(.subheadline.weight(.semibold))
-                        Text(subtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if isBusy {
-                        ProgressView()
-                    } else {
-                        Text(isOn == true ? "On" : isOn == false ? "Off" : "–")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(isOn == true ? tint : .secondary)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(
-                                (isOn == true ? tint : Color.secondary).opacity(0.16),
-                                in: .capsule
-                            )
-                    }
+        Image(systemName: systemImage)
+            .font(.subheadline)
+            .foregroundStyle(tint)
+            .frame(width: 22)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A title and an explanation, for the leading side of a settings row.
+struct SettingLabel: View {
+    let title: LocalizedStringKey
+    var subtitle: LocalizedStringKey?
+    let systemImage: String
+    var tint: Color = .accentColor
+
+    var body: some View {
+        HStack(spacing: 12) {
+            SettingIcon(systemImage: systemImage, tint: tint)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.body)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
-            .buttonStyle(.plain)
-            .disabled(isBusy || !supported)
         }
+    }
+}
+
+extension View {
+    /// The padding and hit area every row inside a card uses.
+    func settingRow() -> some View {
+        padding(.horizontal, Metric.cardPadding)
+            .padding(.vertical, 11)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
