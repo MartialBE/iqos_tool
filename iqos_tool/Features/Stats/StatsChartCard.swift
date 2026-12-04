@@ -8,6 +8,8 @@ import SwiftUI
 /// about, so the same numbers are repeated in `selectionStrip` below the plot.
 struct StatsChartCard: View {
     let buckets: [StackedBucket]
+    /// The whole period, so the axis spans it even when most of it is empty.
+    let interval: DateInterval
     let dimension: UsageDimension
     let isPriced: Bool
     let average: Double
@@ -24,6 +26,18 @@ struct StatsChartCard: View {
 
     private var unit: Calendar.Component {
         dimension == .hour ? .hour : dimension.calendarComponent
+    }
+
+    /// How many buckets between two labels: enough labels to read the axis, few
+    /// enough that they do not overlap on a 390 pt screen.
+    private var labelStride: Int {
+        switch dimension {
+        case .hour: return 3
+        case .day: return buckets.count > 14 ? 5 : 1
+        case .week: return 2
+        case .month: return buckets.count > 12 ? 2 : 1
+        case .year: return 1
+        }
     }
 
     private var active: StackedBucket? {
@@ -72,15 +86,21 @@ struct StatsChartCard: View {
                     }
                 }
                 .chartXSelection(value: $selection)
+                .chartXScale(domain: interval.start...interval.end)
                 .chartForegroundStyleScale(domain: domain, range: colors)
                 .chartLegend(buckets.count > 1 ? .visible : .hidden)
                 .chartXAxis {
-                    AxisMarks(values: .automatic(desiredCount: dimension == .hour ? 6 : 5)) { value in
-                        AxisGridLine().foregroundStyle(.primary.opacity(0.06))
+                    // A tick for every bucket, so the timeline reads as continuous.
+                    AxisMarks(values: .stride(by: unit, count: 1)) { _ in
+                        AxisGridLine().foregroundStyle(.primary.opacity(0.05))
+                    }
+                    // Labels are thinned to what fits, but they never skip a gap in
+                    // the axis itself.
+                    AxisMarks(values: .stride(by: unit, count: labelStride)) { value in
                         AxisValueLabel {
                             if let date = value.as(Date.self) {
                                 Text(axisLabel(date))
-                                    .font(.caption2)
+                                    .font(.system(size: 9))
                                     .foregroundStyle(.secondary)
                             }
                         }
@@ -137,10 +157,14 @@ struct StatsChartCard: View {
                 }
             }
         }
-        .padding(7)
-        .background(.regularMaterial, in: .rect(cornerRadius: 8))
+        .padding(8)
+        .background(
+            RoundedRectangle(cornerRadius: 9)
+                .fill(.background)
+                .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+        )
         .overlay(
-            RoundedRectangle(cornerRadius: 8).strokeBorder(.primary.opacity(0.12))
+            RoundedRectangle(cornerRadius: 9).strokeBorder(.primary.opacity(0.1))
         )
         .fixedSize()
     }
@@ -212,7 +236,7 @@ struct StatsSelectionStrip: View {
                                 .frame(width: 6, height: 6)
                             Text(verbatim: slice.name).font(.caption2)
                             Spacer()
-                            Text("\(slice.totals.sticks) 支 · \(slice.totals.puffs) 口 · \(String(format: "%.1f", slice.totals.heatingHours)) h")
+                            Text("\(slice.totals.sticks) sticks · \(slice.totals.puffs) puffs · \(String(format: "%.1f", slice.totals.heatingHours)) h")
                                 .font(.caption2.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }

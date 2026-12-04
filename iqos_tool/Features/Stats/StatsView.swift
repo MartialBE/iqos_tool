@@ -85,6 +85,7 @@ struct StatsView: View {
                     if period.hasChart {
                         StatsChartCard(
                             buckets: buckets,
+                            interval: range?.interval ?? DateInterval(start: anchor, duration: 86_400),
                             dimension: period.dimension ?? .day,
                             isPriced: totals.isPriced,
                             average: average,
@@ -260,19 +261,35 @@ struct StatsView: View {
             .frame(width: 74, alignment: .leading)
 
             GeometryReader { geometry in
-                let step = values.isEmpty ? 0 : geometry.size.width / CGFloat(max(values.count - 1, 1))
+                let height = geometry.size.height
+                let step = values.count > 1 ? geometry.size.width / CGFloat(values.count - 1) : 0
+                let points = values.enumerated().map { index, value in
+                    CGPoint(x: CGFloat(index) * step, y: height * (1 - CGFloat(value / peak)))
+                }
+
                 Path { path in
-                    for (index, value) in values.enumerated() {
-                        let point = CGPoint(
-                            x: CGFloat(index) * step,
-                            y: geometry.size.height * (1 - CGFloat(value / peak))
-                        )
+                    guard let first = points.first, let last = points.last else { return }
+                    path.move(to: CGPoint(x: first.x, y: height))
+                    for point in points { path.addLine(to: point) }
+                    path.addLine(to: CGPoint(x: last.x, y: height))
+                    path.closeSubpath()
+                }
+                .fill(tint.opacity(0.14))
+
+                Path { path in
+                    for (index, point) in points.enumerated() {
                         if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
                     }
                 }
                 .stroke(tint, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+
+                Path { path in
+                    path.move(to: CGPoint(x: 0, y: height - 0.5))
+                    path.addLine(to: CGPoint(x: geometry.size.width, y: height - 0.5))
+                }
+                .stroke(Color.secondary.opacity(0.2), lineWidth: 0.5)
             }
-            .frame(height: 26)
+            .frame(height: 30)
         }
     }
 

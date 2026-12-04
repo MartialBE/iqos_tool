@@ -15,6 +15,13 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.2.2",
+          "buildVersion": "13",
+          "date": "2026-12-04",
+          "localizedDescription": "Report and Statistics, redesigned: calendars, ratio bars and a poster layout for sharing. The chart axis now runs continuously even where an hour has no data, the spend tile no longer overflows, and the period arrows work again.",
+          "size": 2914112
+        },
+        {
           "version": "2.2.1",
           "buildVersion": "12",
           "date": "2026-12-04",

@@ -69,4 +69,29 @@ final class StatsPeriodTests: XCTestCase {
         let forward = week?.stepped(by: 1, now: date(20), calendar: calendar)
         XCTAssertEqual(forward?.interval, week?.interval, "cannot step into the future")
     }
+
+    /// Standing on yesterday, forward must be live: the next period is today, and
+    /// the old `<` comparison disabled the button exactly in that common case.
+    func testForwardIsAvailableWhileStandingOnYesterday() {
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: date(20))!
+        let ledger = UsageLedger.empty
+        guard let range = StatsRange.make(period: .day, anchor: yesterday, customRange: nil,
+                                          ledger: ledger, now: date(20), calendar: calendar) else {
+            return XCTFail("yesterday is a valid day")
+        }
+        XCTAssertTrue(range.canStepForward)
+
+        let forward = range.stepped(by: 1, now: date(20), calendar: calendar)
+        XCTAssertEqual(calendar.startOfDay(for: forward.interval.start), calendar.startOfDay(for: date(20)))
+    }
+
+    /// On today there is nothing ahead of it.
+    func testForwardIsBlockedOnToday() {
+        let ledger = UsageLedger.empty
+        guard let range = StatsRange.make(period: .day, anchor: date(20), customRange: nil,
+                                          ledger: ledger, now: date(20), calendar: calendar) else {
+            return XCTFail("today is a valid day")
+        }
+        XCTAssertFalse(range.canStepForward)
+    }
 }

@@ -124,10 +124,16 @@ struct StatsRange: Equatable, Sendable {
         return candidate.interval.start <= calendar.startOfDay(for: now) ? candidate : self
     }
 
+    /// True while the period after this one is today's period or earlier. The old
+    /// check used `<`, which disabled the button as soon as the next period *was*
+    /// today — standing on yesterday, forward was dead.
     var canStepForward: Bool {
-        guard let component = period.stepComponent, let next = Calendar.current.date(byAdding: component, value: 1, to: interval.start) else {
+        let calendar = Calendar.current
+        guard let component = period.stepComponent,
+              let next = calendar.date(byAdding: component, value: 1, to: interval.start) else {
             return false
         }
-        return next < Calendar.current.startOfDay(for: Date())
+        guard let nextInterval = calendar.dateInterval(of: component, for: next) else { return false }
+        return nextInterval.start <= calendar.startOfDay(for: Date())
     }
 }

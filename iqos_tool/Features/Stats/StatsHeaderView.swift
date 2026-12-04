@@ -1,11 +1,10 @@
-import Charts
 import SwiftUI
 
-/// Everything above the chart on the statistics screen: period, date, device filter
-/// and the four totals.
+/// Period, date, device filter and the four totals.
 ///
-/// The old screen had three independent filter rows and showed one metric at a time.
-/// This one shows all four numbers at once and asks a single question — which period.
+/// The period chips get a row of their own — they were scrolling off the edge — and
+/// "all" moved out of the row into a round button in the corner, because it is a
+/// different kind of choice: not a period, but "no period at all".
 struct StatsHeaderView: View {
     @Binding var period: StatsPeriod
     let range: StatsRange?
@@ -23,38 +22,54 @@ struct StatsHeaderView: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            periodChips
+            periodRow
             rangeRow
             totalsRow
         }
     }
 
-    private var periodChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(StatsPeriod.allCases) { candidate in
-                    let active = candidate == period
-                    Button {
-                        period = candidate
-                    } label: {
-                        Text(title(candidate))
-                            .font(.subheadline.weight(active ? .semibold : .regular))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 7)
-                            .background(
-                                active ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.06),
-                                in: .capsule
-                            )
-                            .overlay(
-                                Capsule().strokeBorder(active ? Color.accentColor : .clear)
-                            )
-                    }
-                    .buttonStyle(.plain)
+    // MARK: - Row 1: periods, then "all"
+
+    private var periodRow: some View {
+        HStack(spacing: 8) {
+            ForEach([StatsPeriod.day, .week, .month, .year, .custom]) { candidate in
+                let active = candidate == period
+                Button {
+                    period = candidate
+                } label: {
+                    Text(title(candidate))
+                        .font(.subheadline.weight(active ? .semibold : .regular))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(
+                            active ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.05),
+                            in: .capsule
+                        )
+                        .overlay(
+                            Capsule().strokeBorder(active ? Color.accentColor : .clear, lineWidth: 1)
+                        )
                 }
+                .buttonStyle(.plain)
             }
-            .padding(.horizontal, 2)
+
+            Button {
+                period = .all
+            } label: {
+                Image(systemName: "infinity")
+                    .font(.system(size: 15, weight: .semibold))
+                    .frame(width: 34, height: 34)
+                    .background(
+                        period == .all ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.05),
+                        in: .circle
+                    )
+                    .overlay(Circle().strokeBorder(period == .all ? Color.accentColor : .clear))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("All records")
         }
     }
+
+    // MARK: - Row 2: the date and the filters
 
     private var rangeRow: some View {
         HStack(spacing: 8) {
@@ -64,12 +79,11 @@ struct StatsHeaderView: View {
                 }
                 .buttonStyle(.glass)
             }
-            Button {
-                onPickDate()
-            } label: {
+            Button(action: onPickDate) {
                 HStack(spacing: 5) {
                     Text(rangeTitle)
                         .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
                     if period != .all {
                         Image(systemName: "calendar").font(.caption2)
                     }
@@ -95,33 +109,45 @@ struct StatsHeaderView: View {
             Button(action: onPickDevices) {
                 Label(deviceLabel, systemImage: "line.3.horizontal.decrease.circle")
                     .font(.caption)
-                    .labelStyle(.titleAndIcon)
+                    .lineLimit(1)
             }
             .buttonStyle(.glass)
         }
     }
 
+    // MARK: - Row 3: four equal tiles
+
     private var totalsRow: some View {
         HStack(spacing: 8) {
-            tile("\(totals.sticks)", "sticks", .metric(.sticks))
-            tile("\(totals.puffs)", "puffs", .metric(.puffs))
-            tile(String(format: "%.1f", totals.heatingHours), "smoking hours", .metric(.heatingTime))
+            tile("\(totals.sticks)", "sticks", "🚬", .metric(.sticks))
+            tile("\(totals.puffs)", "puffs", "💨", .metric(.puffs))
+            tile(String(format: "%.1f", totals.heatingHours), "hours", "⏱", .metric(.heatingTime))
             if totals.isPriced {
-                tile(MoneyFormat.compact(totals.spend), "Spend", .metric(.spend))
+                tile(MoneyFormat.compact(totals.spend), "spend", "💰", .metric(.spend))
+            } else {
+                tile("–", "spend", "💰", .secondary)
             }
         }
     }
 
-    private func tile(_ value: String, _ unit: LocalizedStringKey, _ tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+    /// Every tile takes the same width and never wraps: the money tile used to grow
+    /// to two lines and push its neighbours out of line.
+    private func tile(_ value: String, _ unit: LocalizedStringKey, _ emoji: String, _ tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(emoji).font(.caption)
             Text(value)
-                .font(.title3.weight(.semibold).monospacedDigit())
+                .font(.headline.monospacedDigit())
                 .foregroundStyle(tint)
-            Text(unit).font(.caption2).foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.55)
+            Text(unit)
+                .font(.system(size: 9))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 7)
         .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 12))
     }
 
@@ -137,7 +163,7 @@ struct StatsHeaderView: View {
     }
 
     private var rangeTitle: String {
-        guard let range else { return "No records yet" }
+        guard let range else { return String(localized: "No records yet") }
         switch period {
         case .day:
             return range.interval.start.formatted(date: .abbreviated, time: .omitted)
@@ -148,7 +174,7 @@ struct StatsHeaderView: View {
         case .year:
             return range.interval.start.formatted(.dateTime.year())
         case .all:
-            return "All records"
+            return String(localized: "All records")
         }
     }
 }
