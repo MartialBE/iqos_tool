@@ -127,6 +127,9 @@ The app uses these system capabilities:
 
 ## Development
 
+The full guide — prerequisites, every build command, version bumping, artifact packaging and
+troubleshooting — is in [BUILD.md](BUILD.md). The short version:
+
 Open the project:
 
 ```bash

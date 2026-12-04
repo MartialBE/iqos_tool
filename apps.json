@@ -15,6 +15,13 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.4.0",
+          "buildVersion": "26",
+          "date": "2026-12-05",
+          "localizedDescription": "IQ Tool is an educational and research utility for connecting to supported devices, viewing usage data, managing device controls, and exporting debug reports.",
+          "size": 3063560
+        },
+        {
           "version": "2.3.4",
           "buildVersion": "25",
           "date": "2026-12-05",
