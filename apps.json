@@ -15,6 +15,13 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.3.2",
+          "buildVersion": "23",
+          "date": "2026-12-05",
+          "localizedDescription": "The settings fields have a real surface in both appearances, and the health lock length is typed and saved instead of stepped.",
+          "size": 2998825
+        },
+        {
           "version": "2.3.1",
           "buildVersion": "22",
           "date": "2026-12-05",

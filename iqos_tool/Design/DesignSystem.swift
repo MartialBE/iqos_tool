@@ -131,6 +131,49 @@ struct MetricTile: View {
     }
 }
 
+/// A text field that survives both appearances.
+///
+/// `.roundedBorder` is a flat, near-black box on a dark card - no edge, no fill, and
+/// the placeholder is the only thing visible. This draws its own surface instead
+/// (opaque in both schemes) and lifts the border while it has focus.
+struct FieldSurface: ViewModifier {
+    var isFocused: Bool
+    var tint: Color = .accentColor
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(OpaqueSurface.field, in: .rect(cornerRadius: 10))
+            .overlay {
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(
+                        isFocused ? tint.opacity(0.8) : Color.primary.opacity(0.12),
+                        lineWidth: isFocused ? 1.5 : 1
+                    )
+            }
+            .animation(.easeOut(duration: 0.15), value: isFocused)
+    }
+}
+
+extension View {
+    func fieldSurface(isFocused: Bool, tint: Color = .accentColor) -> some View {
+        modifier(FieldSurface(isFocused: isFocused, tint: tint))
+    }
+}
+
+/// Opaque backdrops, for the places where a material or a hierarchical style resolved
+/// to something invisible (the chart tooltip, the settings fields).
+enum OpaqueSurface {
+    static var field: Color {
+        #if os(iOS)
+        Color(uiColor: .secondarySystemGroupedBackground)
+        #else
+        Color(nsColor: .controlBackgroundColor)
+        #endif
+    }
+}
+
 /// Battery-style ring used on the device card.
 struct StatusRing: View {
     let progress: Double

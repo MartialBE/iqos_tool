@@ -29,6 +29,8 @@ struct SettingsView: View {
     /// The price field used to keep the keyboard up over the rest of the screen with
     /// no way to put it away.
     @FocusState private var isPriceFocused: Bool
+    @FocusState private var isLockMinutesFocused: Bool
+    @State private var lockMinutesText = ""
 
     var body: some View {
         NavigationStack {
@@ -43,15 +45,21 @@ struct SettingsView: View {
                 }
                 .padding(16)
                 .contentShape(.rect)
-                .onTapGesture { isPriceFocused = false }
+                .onTapGesture {
+                    isPriceFocused = false
+                    isLockMinutesFocused = false
+                }
             }
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Settings")
             .toolbar {
-                if isPriceFocused {
+                if isPriceFocused || isLockMinutesFocused {
                     ToolbarItemGroup(placement: .keyboard) {
                         Spacer()
-                        Button("Done") { isPriceFocused = false }
+                        Button("Done") {
+                            isPriceFocused = false
+                            isLockMinutesFocused = false
+                        }
                     }
                 }
             }
@@ -62,6 +70,7 @@ struct SettingsView: View {
                 packPriceText = manager.settings.packPrice > 0
                     ? String(format: "%.0f", manager.settings.packPrice)
                     : ""
+                lockMinutesText = "\(manager.settings.healthLockMinutes)"
             }
             .alert("Name this device", isPresented: $isShowingRename) {
                 TextField("Name", text: $renameText)
@@ -127,9 +136,10 @@ struct SettingsView: View {
                     TextField("0", text: $packPriceText)
                         .keyboardType(.decimalPad)
                         .multilineTextAlignment(.trailing)
+                        .monospacedDigit()
                         .frame(width: 120)
-                        .textFieldStyle(.roundedBorder)
                         .focused($isPriceFocused)
+                        .fieldSurface(isFocused: isPriceFocused, tint: .green)
                         .submitLabel(.done)
                         .onSubmit { isPriceFocused = false }
                 }
@@ -301,6 +311,36 @@ struct SettingsView: View {
 
     // MARK: - Health lock
 
+    /// What the typed minutes mean, or nil when they are acceptable.
+    private var parsedLockMinutes: Int? {
+        let trimmed = lockMinutesText.trimmingCharacters(in: .whitespaces)
+        guard let value = Int(trimmed) else { return nil }
+        return value >= 1 && value <= manager.settings.healthLockMaximumMinutes ? value : nil
+    }
+
+    private var isLockMinutesValid: Bool { parsedLockMinutes != nil }
+
+    private var lockMinutesValidationMessage: String? {
+        let trimmed = lockMinutesText.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty { return String(localized: "Enter a number of minutes") }
+        guard let value = Int(trimmed) else { return String(localized: "Minutes are a whole number") }
+        if value < 1 { return String(localized: "At least 1 minute") }
+        if value > manager.settings.healthLockMaximumMinutes {
+            return String(localized: "At most \(manager.settings.healthLockMaximumMinutes) minutes")
+        }
+        return nil
+    }
+
+    /// Commit the typed minutes. The field is then normalised, so a typed "007" reads
+    /// back as the number that was actually stored.
+    private func saveLockMinutes() {
+        isLockMinutesFocused = false
+        guard let minutes = parsedLockMinutes else { return }
+        manager.settings.healthLockMinutes = minutes
+        lockMinutesText = "\(minutes)"
+        manager.log(.success, "Health lock set to \(minutes)m", deviceID: nil)
+    }
+
     private var healthLockCard: some View {
         GlassCard(state: manager.settings.healthLockEnabled ? .on : .off, tint: .pink) {
             VStack(alignment: .leading, spacing: 10) {
@@ -324,20 +364,35 @@ struct SettingsView: View {
                 }
 
                 if manager.settings.healthLockEnabled {
-                    HStack {
-                        Text("Lock for")
-                            .font(.subheadline)
-                        Spacer()
-                        Stepper(
-                            "\(manager.settings.healthLockMinutes) min",
-                            value: Binding(
-                                get: { manager.settings.healthLockMinutes },
-                                set: {
-                                    manager.settings.healthLockMinutes = min($0, manager.settings.healthLockMaximumMinutes)
-                                }
-                            ),
-                            in: 1...manager.settings.healthLockMaximumMinutes
-                        )
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            Text("Lock for")
+                                .font(.subheadline)
+                            Spacer()
+                            TextField("15", text: $lockMinutesText)
+                                .keyboardType(.numberPad)
+                                .multilineTextAlignment(.trailing)
+                                .monospacedDigit()
+                                .frame(width: 64)
+                                .focused($isLockMinutesFocused)
+                                .fieldSurface(isFocused: isLockMinutesFocused, tint: .pink)
+                                .submitLabel(.done)
+                            Text("min")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                            Button {
+                                saveLockMinutes()
+                            } label: {
+                                Text("Save").font(.subheadline.weight(.semibold))
+                            }
+                            .buttonStyle(.glass)
+                            .disabled(!isLockMinutesValid)
+                        }
+                        if !isLockMinutesValid, let message = lockMinutesValidationMessage {
+                            Text(message)
+                                .font(.caption2)
+                                .foregroundStyle(.orange)
+                        }
                     }
                     Text("The lock is applied the moment a new stick is counted. The app can only unlock the device while it can reach it, so the maximum stays at \(manager.settings.healthLockMaximumMinutes) minutes and the app reminds you when a lock is still on.")
                         .font(.caption2)

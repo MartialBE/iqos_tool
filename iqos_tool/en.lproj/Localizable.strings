@@ -43,6 +43,8 @@
 "Applying LED brightness" = "Applying LED brightness";
 "Are you 20 years of age or older?" = "Are you 20 years of age or older?";
 "Are you currently located within the territory of the Republic of China?" = "Are you currently located within the territory of the Republic of China?";
+"At least 1 minute" = "At least 1 minute";
+"At most \\(manager.settings.healthLockMaximumMinutes) minutes" = "At most \\(manager.settings.healthLockMaximumMinutes) minutes";
 "Auto Search" = "Auto Search";
 "Auto Start" = "Auto Start";
 "Auto Start updated" = "Auto Start updated";
@@ -134,6 +136,7 @@
 "Eco battery mode" = "Eco battery mode";
 "Enable gesture control on supported devices" = "Enable gesture control on supported devices";
 "Enable health lock" = "Enable health lock";
+"Enter a number of minutes" = "Enter a number of minutes";
 "Every %d seconds" = "Every %d seconds";
 "Every day" = "Every day";
 "Everything recorded is merged unless you filter" = "Everything recorded is merged unless you filter";
@@ -191,6 +194,7 @@
 "Menu" = "Menu";
 "Merge into this phone" = "Merge into this phone";
 "Merge keeps what is already on this phone and adds the file's days without counting any of them twice. Replace discards this phone's usage, devices and settings and uses the file's instead." = "Merge keeps what is already on this phone and adds the file's days without counting any of them twice. Replace discards this phone's usage, devices and settings and uses the file's instead.";
+"Minutes are a whole number" = "Minutes are a whole number";
 "Model" = "Model";
 "Month" = "Month";
 "Month Spend" = "Month Spend";

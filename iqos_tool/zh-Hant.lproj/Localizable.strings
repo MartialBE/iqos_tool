@@ -43,6 +43,8 @@
 "Applying LED brightness" = "正在套用指示燈亮度";
 "Are you 20 years of age or older?" = "您是否已滿 20 歲？";
 "Are you currently located within the territory of the Republic of China?" = "您目前是否位於中華民國境內？";
+"At least 1 minute" = "至少 1 分鐘";
+"At most \\(manager.settings.healthLockMaximumMinutes) minutes" = "最多 \\(manager.settings.healthLockMaximumMinutes) 分鐘";
 "Auto Search" = "自動搜尋";
 "Auto Start" = "Auto Start";
 "Auto Start updated" = "Auto Start 已更新";
@@ -134,6 +136,7 @@
 "Eco battery mode" = "Eco 電池模式";
 "Enable gesture control on supported devices" = "支援裝置可使用手勢控制";
 "Enable health lock" = "啟用健康鎖定";
+"Enter a number of minutes" = "請輸入分鐘數";
 "Every %d seconds" = "每 %d 秒";
 "Every day" = "每天";
 "Everything recorded is merged unless you filter" = "未篩選時所有紀錄合併顯示";
@@ -191,6 +194,7 @@
 "Menu" = "選單";
 "Merge into this phone" = "合併到本機";
 "Merge keeps what is already on this phone and adds the file's days without counting any of them twice. Replace discards this phone's usage, devices and settings and uses the file's instead." = "合併會保留這台手機上已有的資料，並加入檔案中的日期，且不會重複計算同一天。取代會丟棄這台手機的使用量、裝置與設定，改用檔案中的內容。";
+"Minutes are a whole number" = "分鐘必須是整數";
 "Model" = "型號";
 "Month" = "月份";
 "Month Spend" = "本月花費";
