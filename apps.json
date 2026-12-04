@@ -15,6 +15,13 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.3.0",
+          "buildVersion": "21",
+          "date": "2026-12-05",
+          "localizedDescription": "A health lock that is still running is on screen from the first frame, instead of appearing only after the device reconnects.",
+          "size": 2979677
+        },
+        {
           "version": "2.2.9",
           "buildVersion": "20",
           "date": "2026-12-05",

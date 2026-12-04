@@ -599,6 +599,8 @@ final class DeviceManager: ObservableObject {
     /// Called when the app returns: retry everything that was deferred, and start
     /// reading on a timer while the app is actually open.
     func enterForeground() {
+        // A lock armed before the app was killed is still on screen when it comes back.
+        refreshStatusCache()
         drainAllPending()
         // The user is looking at the screen: try everything now, backoff included.
         refreshAll(force: true)
@@ -851,9 +853,18 @@ final class DeviceManager: ObservableObject {
         statuses[id] = status
     }
 
+    /// Seed the status rows, including the health lock.
+    ///
+    /// The lock lives in its own store and used to reach the screen only through a
+    /// successful read, so after a relaunch the countdown stayed invisible until the
+    /// device was reachable again - which is the one moment the app cannot create it.
+    /// Reading the store here means a lock is on screen from the first frame, whether
+    /// or not Bluetooth has anything to say.
     private func refreshStatusCache() {
-        for device in knownDevices where statuses[device.id] == nil {
-            statuses[device.id] = .unknown
+        for device in knownDevices {
+            var status = statuses[device.id] ?? .unknown
+            status.healthLockDeadline = healthLockStore.state(for: device.id)?.unlocksAt
+            statuses[device.id] = status
         }
     }
 
