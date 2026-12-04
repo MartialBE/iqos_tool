@@ -15,6 +15,13 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.2.3",
+          "buildVersion": "14",
+          "date": "2026-12-04",
+          "localizedDescription": "Fixes the reads that silently stopped after a dropped connection, reads the counters before anything else, and stops probing a device that is asleep every minute. Background wake-ups stay armed.",
+          "size": 2929117
+        },
+        {
           "version": "2.2.2",
           "buildVersion": "13",
           "date": "2026-12-04",

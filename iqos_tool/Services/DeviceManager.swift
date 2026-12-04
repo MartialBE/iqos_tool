@@ -69,6 +69,15 @@ final class DeviceManager: ObservableObject {
 
     private var liveDevices: [String: IQOSDevice] = [:]
     private var workChains: [String: Task<Void, Never>] = [:]
+    /// Set when a read is requested while one is already running, so it runs once
+    /// more afterwards instead of vanishing.
+    private var needsRefresh: Set<String> = []
+    /// Consecutive failures per device, used only to space out the scheduled poll.
+    private var retry: [String: RetrySchedule] = [:]
+    /// When the scheduled poll may try this device again.
+    private var nextAttempt: [String: Date] = [:]
+    /// When the current read started, so a stuck one can be spotted and dropped.
+    private var refreshStarted: [String: Date] = [:]
     private var scanTask: Task<Void, Never>?
     /// The foreground refresh loop. Without it the app read once when a screen
     /// appeared and then sat on a connection doing nothing, which is why the counts
@@ -191,16 +200,30 @@ final class DeviceManager: ObservableObject {
 
     // MARK: - Reading
 
-    func refreshAll() {
+    /// Read every auto-refreshing device.
+    ///
+    /// `force` is what the foreground path uses. The scheduled poll honours the
+    /// retry backoff, because a device that is not in your pocket is asleep or out of
+    /// range, not broken - probing it every minute only bought a 20-second connect
+    /// for nothing. Background wake-ups never come through here at all: they are
+    /// driven by the pending connection iOS holds.
+    func refreshAll(force: Bool = false) {
+        let now = Date()
         for device in knownDevices where device.isAutoRefreshEnabled {
+            if !force, let next = nextAttempt[device.id], next > now { continue }
             refresh(device.id)
         }
     }
 
-    /// Queue a read cycle for one device. Repeated calls coalesce: the chain runs
-    /// them in order, and a device that is busy simply reads twice.
+    /// Queue a read cycle for one device. A call that arrives while the device is
+    /// busy is remembered instead of dropped: the wake-up read is the one that
+    /// matters, and throwing it away because a slow read happened to be in flight is
+    /// how an afternoon of sticks went unrecorded.
     func refresh(_ id: String) {
-        guard statuses[id]?.isBusy != true else { return }
+        guard statuses[id]?.isBusy != true else {
+            needsRefresh.insert(id)
+            return
+        }
         enqueueWork(for: id) { [weak self] in
             await self?.performRefresh(id)
         }
@@ -210,15 +233,30 @@ final class DeviceManager: ObservableObject {
         guard let known = knownDevices.first(where: { $0.id == id }) else { return }
         let started = Date()
         updateStatus(id) { $0.isBusy = true; $0.lastError = nil }
+        refreshStarted[id] = started
 
         do {
             let device: IQOSDevice = try await connection(for: known)
             var status: DeviceStatus = statuses[id] ?? .unknown
+            status.isReachable = true
+
+            // Counters first, and the only reading that gets a second try.
+            //
+            // The IQOS turns its radio off while you smoke and only comes back for a
+            // moment, so the pass has a short window. Everything below this is
+            // cosmetic and will be there next time; this frame is the only one that
+            // cannot be recovered, and when it was read last a missed reply silently
+            // pushed the delta onto a much later read - stamped with that later time.
+            if let diagnosis = await readCounters(device, id: id) {
+                status.temperature = diagnosis.temperature.map(Double.init)
+                await recordCounters(diagnosis, for: known)
+            } else {
+                log(.warning, "Counters unreadable; sticks wait for the next read", deviceID: id)
+            }
 
             if let battery = try? await device.readBatteryLevel() {
                 status.battery = Int(battery)
             }
-            status.isReachable = true
 
             // Settings are capability gated: asking a model that refuses the
             // register would only produce an error to throw away.
@@ -243,13 +281,6 @@ final class DeviceManager: ObservableObject {
             } else {
                 status.serialNumber = await device.connectedDevice.deviceInfo.serialNumber
             }
-            status.temperature = nil
-
-            // Counters last: the delta is what everything else keys off.
-            if let diagnosis = try? await device.readDiagnosis() {
-                status.temperature = diagnosis.temperature.map(Double.init)
-                await recordCounters(diagnosis, for: known)
-            }
 
             await enforceHealthLock(for: known, device: device)
             await drainPendingActions(for: known, device: device)
@@ -272,6 +303,8 @@ final class DeviceManager: ObservableObject {
                 deviceID: id
             )
 
+            registerSuccess(id)
+
             if let index = knownDevices.firstIndex(where: { $0.id == id }) {
                 knownDevices[index].lastSeen = Date()
                 if let serial = status.internalSerial {
@@ -288,6 +321,40 @@ final class DeviceManager: ObservableObject {
             }
             let elapsed = String(format: "%.1fs", Date().timeIntervalSince(started))
             log(.warning, "Unreachable after \(elapsed): \(Self.describe(error))", deviceID: id)
+            registerFailure(id)
+        }
+    }
+
+    /// The counters frame, with one retry: the device answered a moment ago, so a
+    /// single missing reply is worth asking again before writing the pass off.
+    private func readCounters(_ device: IQOSDevice, id: String) async -> IQOSDiagnosticData? {
+        for attempt in 1...2 {
+            if let diagnosis = try? await device.readDiagnosis() {
+                return diagnosis
+            }
+            if attempt == 1 {
+                log(.info, "Counters read failed; asking again", deviceID: id)
+            }
+        }
+        return nil
+    }
+
+    private func registerSuccess(_ id: String) {
+        refreshStarted[id] = nil
+        nextAttempt[id] = nil
+        guard retry[id]?.isHealthy != true else { return }
+        retry[id] = RetrySchedule()
+    }
+
+    private func registerFailure(_ id: String) {
+        refreshStarted[id] = nil
+        var schedule = retry[id] ?? RetrySchedule()
+        let delay = schedule.registerFailure()
+        retry[id] = schedule
+        nextAttempt[id] = Date().addingTimeInterval(delay)
+        // Only the transition is interesting; a line per attempt would bury the log.
+        if schedule.failures == 1 {
+            log(.info, "Backing off \(Int(delay))s after a failed read", deviceID: id)
         }
     }
 
@@ -505,7 +572,8 @@ final class DeviceManager: ObservableObject {
     /// reading on a timer while the app is actually open.
     func enterForeground() {
         drainAllPending()
-        refreshAll()
+        // The user is looking at the screen: try everything now, backoff included.
+        refreshAll(force: true)
         startRefreshLoop()
     }
 
@@ -521,10 +589,36 @@ final class DeviceManager: ObservableObject {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
                 guard !Task.isCancelled, let self else { return }
+                self.reapStuckReads()
                 self.refreshAll()
             }
         }
         log(.info, "Refreshing every \(Int(interval))s while open", deviceID: nil)
+    }
+
+    /// Drop a read that has been running for far longer than any real pass.
+    ///
+    /// A continuation that never resumes never fails either, so its `performRefresh`
+    /// stays in flight forever and the per-device chain queues everything behind it -
+    /// which used to mean the device silently stopped being read for the rest of the
+    /// session. The transport now ends its own continuations, and this is the backstop
+    /// that guarantees the chain moves again.
+    private func reapStuckReads() {
+        let now = Date()
+        for (id, started) in refreshStarted {
+            let elapsed = now.timeIntervalSince(started)
+            guard elapsed > 90, statuses[id]?.isBusy == true else { continue }
+            log(.warning, "A read has been stuck for \(Int(elapsed))s; dropping it", deviceID: id)
+            workChains[id]?.cancel()
+            workChains[id] = nil
+            refreshStarted[id] = nil
+            updateStatus(id) {
+                $0.isBusy = false
+                $0.isReachable = false
+                $0.lastError = "read timed out"
+            }
+            registerFailure(id)
+        }
     }
 
     func stopRefreshLoop() {
@@ -715,6 +809,10 @@ final class DeviceManager: ObservableObject {
             // Clear the chain when this was the last piece of work for the device.
             if self.workChains[id]?.isCancelled == false {
                 self.workChains[id] = nil
+            }
+            // A read requested while this one ran: run it now that the chain is empty.
+            if self.needsRefresh.remove(id) != nil {
+                self.refresh(id)
             }
         }
     }

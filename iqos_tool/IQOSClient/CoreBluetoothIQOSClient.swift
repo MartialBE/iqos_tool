@@ -5,7 +5,16 @@ import Foundation
 public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
     public private(set) var discoveredDevices: [IQOSDiscoveredDevice] = []
 
-    private lazy var centralManager = CBCentralManager(delegate: self, queue: nil)
+    /// A restore identifier is what lets iOS hand back the peripherals it was holding
+    /// for us. Without it a system-terminated app comes back with no pending
+    /// connections at all and silently stops noticing the device.
+    static let restoreIdentifier = "iqos-tool.central"
+
+    private lazy var centralManager = CBCentralManager(
+        delegate: self,
+        queue: nil,
+        options: [CBCentralManagerOptionRestoreIdentifierKey: Self.restoreIdentifier]
+    )
     private var scanContinuation: AsyncStream<IQOSDiscoveredDevice>.Continuation?
     private var scanSessionID: UUID?
     private var scanTimeoutTask: Task<Void, Never>?
@@ -35,6 +44,13 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
     private var peripherals: [UUID: CBPeripheral] = [:]
     /// Throttles the advertisement flood the duplicate-reporting scan produces.
     private var throttle = AdvertisementThrottle()
+    /// One transport per peripheral, so a dropped link can fail the reads it left
+    /// waiting. `CBPeripheralDelegate` never hears about disconnects - they arrive on
+    /// the central - so this is the only path that can end a read that never answers.
+    private var transports: [UUID: CoreBluetoothIQOSTransport] = [:]
+    /// Peripherals whose pending connect is already held, so the per-pass re-arm
+    /// stays quiet in the log while the attempt itself is never touched.
+    private var armed: Set<UUID> = []
 
     public override init() {
         super.init()
@@ -109,6 +125,7 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
             advertisedName: discoveredDevice.name,
             logSink: onLog
         )
+        transports[connected.identifier] = transport
         note("Transport ready: \(connected.identifier.uuidString)")
         return IQOSDevice(transport: transport, identifier: connected.identifier, localName: connected.name)
     }
@@ -140,8 +157,13 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
             note("Armed connection: \(identifier.uuidString) is already connected")
             return true
         }
+        // Idempotent on purpose: this runs on every background entry and after every
+        // disconnect, and a connect attempt that is already pending must be left
+        // alone rather than cancelled and re-issued.
         centralManager.connect(peripheral, options: nil)
-        note("Armed pending connection: \(identifier.uuidString) (\(localName ?? "-"))")
+        if armed.insert(identifier).inserted {
+            note("Armed pending connection: \(identifier.uuidString) (\(localName ?? "-"))")
+        }
         return true
     }
 
@@ -175,6 +197,7 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
             advertisedName: effectiveLocalName,
             logSink: onLog
         )
+        transports[connected.identifier] = transport
         note("Known device transport ready: \(connected.identifier.uuidString)")
         return IQOSDevice(transport: transport, identifier: connected.identifier, localName: connected.name ?? effectiveLocalName)
     }
@@ -235,14 +258,15 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
 
             let identifier = peripheral.identifier
             note("Central connect started: \(identifier.uuidString), state=\(peripheral.state.rawValue)")
-            let timeoutTask = Task { [weak self, weak peripheral] in
+            let timeoutTask = Task { [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
                 guard let self, !Task.isCancelled,
                       let attempt = self.connects.removeValue(forKey: identifier) else { return }
-                note("Central connect timed out: \(identifier.uuidString)")
-                if let peripheral {
-                    self.centralManager.cancelPeripheralConnection(peripheral)
-                }
+                // Give up on waiting, but do not cancel the connection itself: this is
+                // the same pending connect iOS uses to wake the app when the device
+                // comes back. Cancelling it every 20 seconds is what turned "the
+                // device is asleep" into an endless connect/disconnect cycle.
+                note("Central connect timed out: \(identifier.uuidString); connection left pending")
                 attempt.continuation.resume(throwing: IQOSError.timeout)
             }
             connects[identifier] = ConnectAttempt(continuation: continuation, timeoutTask: timeoutTask)
@@ -326,13 +350,33 @@ extension CoreBluetoothIQOSClient: CBCentralManagerDelegate {
     public func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         let identifier = peripheral.identifier
         note("Central disconnected: \(identifier.uuidString), error=\(String(describing: error))")
+        armed.remove(identifier)
         if let attempt = connects.removeValue(forKey: identifier) {
             attempt.timeoutTask.cancel()
             attempt.continuation.resume(throwing: error ?? IQOSError.transport("disconnected while connecting"))
         }
+        // End every read this link left waiting before telling anyone the link is
+        // gone. A continuation that outlives its connection never resumes: the read
+        // above it blocks that device's serial work chain for the rest of the
+        // session, and every later attempt is dropped without a log line.
+        transports.removeValue(forKey: identifier)?
+            .invalidate(error ?? IQOSError.transport("the device disconnected"))
         // An established connection also ends here, and the owner has to hear about
         // it: its cached transport is dead and every later command would time out.
         onDisconnect?(identifier, error.map { String(describing: $0) })
+    }
+
+    /// iOS handing back the peripherals it kept for us after terminating the app.
+    public func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
+        let restored = dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral] ?? []
+        for peripheral in restored {
+            peripherals[peripheral.identifier] = peripheral
+            note("Restored peripheral: \(peripheral.identifier.uuidString), state=\(peripheral.state.rawValue)")
+            if peripheral.state == .connected {
+                // Woken with a live link: read it now, the app has seconds.
+                onConnect?(peripheral.identifier)
+            }
+        }
     }
 }
 
@@ -533,12 +577,51 @@ public final class CoreBluetoothIQOSTransport: NSObject, IQOSTransport, @uncheck
         model = IQOSDeviceModel(localName: peripheral.name ?? advertisedName)
     }
 
-    private func read(_ characteristic: CBCharacteristic) async throws -> [UInt8] {
+    private func read(_ characteristic: CBCharacteristic, timeout: TimeInterval = 5) async throws -> [UInt8] {
         try requireConnected()
+        let uuid = characteristic.uuid
         return try await withCheckedThrowingContinuation { continuation in
-            readContinuations[characteristic.uuid] = continuation
+            readContinuations[uuid] = continuation
+            // `readValue` has no answer guarantee: a device that sleeps mid-read
+            // simply never replies. Without this the continuation had no ending at
+            // all, since nothing else can reach it.
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                guard let self, let pending = self.readContinuations.removeValue(forKey: uuid) else { return }
+                pending.resume(throwing: IQOSError.timeout)
+            }
             peripheral.readValue(for: characteristic)
         }
+    }
+
+    /// Fail everything this transport is waiting for.
+    ///
+    /// The central calls this the moment the link drops. Every continuation stored
+    /// here belongs to a caller that would otherwise wait forever: reads, the write
+    /// verdict, the register reply and the service discovery. One of those left
+    /// pending is enough to stall that device for the rest of the session.
+    func invalidate(_ error: Error) {
+        if let pending = pendingReply {
+            pendingReply = nil
+            pending.timeoutTask.cancel()
+            pending.continuation.resume(throwing: error)
+        }
+        let reads = readContinuations
+        readContinuations.removeAll()
+        for (_, continuation) in reads {
+            continuation.resume(throwing: error)
+        }
+        if let continuation = writeContinuation {
+            writeContinuation = nil
+            writeTimeoutTask?.cancel()
+            writeTimeoutTask = nil
+            continuation.resume(throwing: error)
+        }
+        if let continuation = discoveryContinuation {
+            discoveryContinuation = nil
+            continuation.resume(throwing: error)
+        }
+        note("Transport invalidated: \(error)")
     }
 }
 
