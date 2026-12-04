@@ -4,3 +4,6 @@ DerivedData/
 *.xcuserstate
 xcuserdata/
 test/
+skills-lock.json
+.agents/
+.claude/
