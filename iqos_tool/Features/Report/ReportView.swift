@@ -54,6 +54,7 @@ struct ReportView: View {
                 .padding(.bottom, Metric.screenPadding)
             }
             .background(BackgroundWash())
+            .sensoryFeedback(.success, trigger: shareItem?.id)
             .navigationTitle("Report")
             // Presented from the item, never from a flag next to an optional: the
             // first tap used to open a sheet built while the image was still nil,
