@@ -32,7 +32,6 @@ struct DeviceDetailView: View {
             if let device {
                 VStack(spacing: Metric.stackSpacing) {
                     header(device)
-                    statusPills
                     controls(device)
                     healthLockCard(device)
                     lifetimeCard(device)
@@ -49,7 +48,7 @@ struct DeviceDetailView: View {
                 )
             }
         }
-        .background(Palette.screen)
+        .background(BackgroundWash())
         .navigationTitle(device?.displayName ?? String(localized: "Device"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -145,30 +144,20 @@ struct DeviceDetailView: View {
                     }
                     Spacer(minLength: 0)
                 }
-            }
-        }
-    }
-
-    /// Connection, lock and queue in one row, so the header card holds only figures.
-    @ViewBuilder
-    private var statusPills: some View {
-        let lockIsOn = status.isLocked == true
-        if !status.isReachable || lockIsOn || !pending.isEmpty {
-            HStack(spacing: 6) {
-                if !status.isReachable {
-                    StatusPill(text: "Out of range", systemImage: "wifi.slash", tone: .neutral)
+                if !status.isReachable || status.isLocked == true || !pending.isEmpty {
+                    HStack(spacing: 6) {
+                        if !status.isReachable {
+                            StatusPill(text: "Out of range", systemImage: "wifi.slash", tone: .neutral)
+                        }
+                        if status.isLocked == true {
+                            StatusPill(text: "Locked", systemImage: "lock.fill", tone: .warning)
+                        }
+                        if !pending.isEmpty {
+                            StatusPill(text: "\(pending.count) queued", systemImage: "clock", tone: .warning)
+                        }
+                        Spacer(minLength: 0)
+                    }
                 }
-                if lockIsOn {
-                    StatusPill(text: "Locked", systemImage: "lock.fill", tone: .warning)
-                }
-                if !pending.isEmpty {
-                    StatusPill(
-                        text: "\(pending.count) queued",
-                        systemImage: "clock",
-                        tone: .warning
-                    )
-                }
-                Spacer(minLength: 0)
             }
         }
     }
@@ -196,6 +185,8 @@ struct DeviceDetailView: View {
                     }
                     .disabled(status.isBusy)
                     .disabled(status.autoStart == nil)
+                    // A control that cannot do anything should not look like it can.
+                    .opacity(status.isBusy || status.autoStart == nil ? 0.55 : 1)
                     .settingRow()
                 }
                 if device.model.supports(.flexPuff) {
@@ -213,6 +204,7 @@ struct DeviceDetailView: View {
                     }
                     .disabled(status.isBusy)
                     .disabled(status.flexPuff == nil)
+                    .opacity(status.isBusy || status.flexPuff == nil ? 0.55 : 1)
                     .settingRow()
                 }
                 if device.model.supports(.deviceLock) {
@@ -357,12 +349,27 @@ struct DeviceDetailView: View {
                     subtitle: "Counted by the device itself, from new"
                 )
                 if let counters {
-                    HStack(alignment: .top, spacing: Metric.screenPadding) {
-                        lifetimeMetric(String(counters.sticks), unit: "sticks")
-                        lifetimeMetric(String(counters.puffs), unit: "puffs")
-                        lifetimeMetric(
-                            String(format: "%.1f", Double(counters.heatingSeconds) / 3600),
-                            unit: "hours heating"
+                    HStack(spacing: Metric.tileSpacing) {
+                        MetricTile(
+                            title: "sticks",
+                            value: "\(counters.sticks)",
+                            icon: "rectangle.portrait.fill",
+                            tint: .metricTint(.sticks),
+                            surface: .inset
+                        )
+                        MetricTile(
+                            title: "puffs",
+                            value: "\(counters.puffs)",
+                            icon: "wind",
+                            tint: .metricTint(.puffs),
+                            surface: .inset
+                        )
+                        MetricTile(
+                            title: "hours heating",
+                            value: String(format: "%.1f", Double(counters.heatingSeconds) / 3600),
+                            icon: "flame",
+                            tint: .metricTint(.heatingTime),
+                            surface: .inset
                         )
                     }
                     if counters.sticks > 0, counters.puffs > 0 {
@@ -384,13 +391,6 @@ struct DeviceDetailView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-        }
-    }
-
-    private func lifetimeMetric(_ value: String, unit: LocalizedStringKey) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(.title3.monospacedDigit())
-            Text(unit).font(.caption2).foregroundStyle(.secondary)
         }
     }
 
