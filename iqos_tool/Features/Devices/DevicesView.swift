@@ -45,8 +45,16 @@ struct DevicesView: View {
                 DeviceScannerSheet()
                     .environmentObject(manager)
             }
+            // The two moments a person actually wants to feel: a device was kept, and a
+            // device came back into range.
+            .sensoryFeedback(.success, trigger: manager.knownDevices.count)
+            .sensoryFeedback(.impact(weight: .light), trigger: reachableCount)
             .refreshable { manager.refreshAll() }
         }
+    }
+
+    private var reachableCount: Int {
+        manager.knownDevices.filter { manager.statuses[$0.id]?.isReachable == true }.count
     }
 
     private func todayTotals(for id: String) -> UsageTotals {
