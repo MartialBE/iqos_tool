@@ -14,6 +14,9 @@ struct DeviceDetailView: View {
     @State private var isEditingBrightness = false
     @State private var isShowingRename = false
     @State private var renameText = ""
+    /// Counts only the switches the user threw, so a value arriving from the device
+    /// in the background does not buzz for something nobody touched.
+    @State private var userActionTick = 0
 
     private var device: KnownDevice? {
         manager.knownDevices.first { $0.id == deviceID }
@@ -49,6 +52,12 @@ struct DeviceDetailView: View {
             }
         }
         .background(BackgroundWash())
+        // Casuality: each of these follows something the user did or something the
+        // device reported, never a repaint. `.error` on `lastError` also fires when a
+        // read fails, which is the moment to notice it.
+        .sensoryFeedback(.impact(weight: .medium), trigger: status.isLocked)
+        .sensoryFeedback(.impact(weight: .light), trigger: userActionTick)
+        .sensoryFeedback(.error, trigger: status.lastError)
         .navigationTitle(device?.displayName ?? String(localized: "Device"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -174,7 +183,10 @@ struct DeviceDetailView: View {
                     if device.model.supports(.brightness) { Divider().padding(.leading, 46) }
                     Toggle(isOn: Binding(
                         get: { status.autoStart ?? false },
-                        set: { manager.setAutoStart($0, for: deviceID) }
+                        set: {
+                            userActionTick += 1
+                            manager.setAutoStart($0, for: deviceID)
+                        }
                     )) {
                         SettingLabel(
                             title: "Auto Start",
@@ -193,7 +205,10 @@ struct DeviceDetailView: View {
                     Divider().padding(.leading, 46)
                     Toggle(isOn: Binding(
                         get: { status.flexPuff ?? false },
-                        set: { manager.setFlexPuff($0, for: deviceID) }
+                        set: {
+                            userActionTick += 1
+                            manager.setFlexPuff($0, for: deviceID)
+                        }
                     )) {
                         SettingLabel(
                             title: "FlexPuff",
@@ -226,6 +241,7 @@ struct DeviceDetailView: View {
                 Text("\(Int(brightnessDraft.rounded()))%")
                     .font(.body.monospacedDigit())
                     .contentTransition(.numericText())
+                    .animation(Motion.roll, value: brightnessDraft)
                     .foregroundStyle(isOn ? Color.orange : .secondary)
             }
             Slider(
