@@ -47,6 +47,11 @@ struct SettingsView: View {
                 dataSection
                 diagnosticsSection
             }
+            // A form, but not a flat one: the rows are panes of material over the same
+            // wash the rest of the app uses, so settings belongs to the same surface
+            // language without giving up the row alignment a form provides.
+            .scrollContentBackground(.hidden)
+            .background(BackgroundWash())
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Settings")
             .toolbar {
@@ -170,6 +175,7 @@ struct SettingsView: View {
                 }
             }
         }
+    .listRowBackground(Rectangle().fill(.regularMaterial))
     }
 
     private func savePrice() {
@@ -241,8 +247,9 @@ struct SettingsView: View {
         } header: {
             Text("Health lock")
         } footer: {
-            Text("The lock is applied the moment a new stick is counted, and lasts \(manager.settings.healthLockMinutes) minutes. The app can only unlock the device while it can reach it, so the maximum stays at \(manager.settings.healthLockMaximumMinutes) minutes and the app reminds you when a lock is still on.")
+            Text("The lock is applied the moment a new stick is counted. The app can only unlock the device while it can reach it, so the maximum stays at \(manager.settings.healthLockMaximumMinutes) minutes and the app reminds you when a lock is still on.")
         }
+    .listRowBackground(Rectangle().fill(.regularMaterial))
     }
 
     /// Whether the lock can actually reach the user when it lifts.
@@ -298,6 +305,7 @@ struct SettingsView: View {
         } footer: {
             Text("iOS wakes the app when a paired device becomes reachable, which is why the app notices a puff even after being closed. It also grants an opportunistic refresh task — minutes or hours, at the system's discretion. Neither is a timer, so the device is only read when you use it or the system decides to.")
         }
+    .listRowBackground(Rectangle().fill(.regularMaterial))
     }
 
     // MARK: - Devices
@@ -354,6 +362,7 @@ struct SettingsView: View {
         } footer: {
             Text("Everything recorded is merged unless you filter. The switch keeps a device's readings going in the background.")
         }
+    .listRowBackground(Rectangle().fill(.regularMaterial))
     }
 
     // MARK: - Data
@@ -379,6 +388,7 @@ struct SettingsView: View {
         } footer: {
             Text("A backup holds the recorded usage, the paired devices and the settings. Importing supports merging into what is already here, or replacing it.")
         }
+    .listRowBackground(Rectangle().fill(.regularMaterial))
     }
 
     private func exportBackup() {
@@ -523,5 +533,6 @@ struct SettingsView: View {
         } footer: {
             Text("What the app can and cannot do here. The log is the raw record the app keeps; it survives a relaunch.")
         }
+    .listRowBackground(Rectangle().fill(.regularMaterial))
     }
 }
