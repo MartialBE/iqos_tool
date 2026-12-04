@@ -366,7 +366,6 @@ struct StatsView: View {
         let reads = readsInRange
         return NavigationLink {
             ReadLogView(
-                devices: selectedDevices.map { ReadLogView.KnownDevicesRow(id: $0.id, name: $0.displayName) },
                 reads: reads,
                 rangeTitle: range.map(rangeDescription) ?? "All",
                 isPriced: totals.isPriced

@@ -6,15 +6,9 @@ import SwiftUI
 /// grown this much when the app read them at 13:37:54", so a flat list of those reads
 /// is the most precise thing there is. Grouping by day would only hide the times.
 struct ReadLogView: View {
-    let devices: [KnownDevicesRow]
     let reads: [UsageQuery.ReadRow]
     let rangeTitle: String
     let isPriced: Bool
-
-    struct KnownDevicesRow: Identifiable {
-        let id: String
-        let name: String
-    }
 
     private var totals: UsageTotals {
         reads.reduce(.zero) { $0 + $1.totals }
