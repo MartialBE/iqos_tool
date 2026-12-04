@@ -132,7 +132,7 @@ struct StatsView: View {
                 .padding(.top, 8)
                 .padding(.bottom, Metric.screenPadding)
             }
-            .background(Palette.screen)
+            .background(BackgroundWash())
             .navigationTitle("Statistics")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -255,7 +255,11 @@ struct StatsView: View {
                 ) {
                     cell("Streak", "\(shares.streakDays)", note: Text("longest \(shares.longestStreakInRange)"))
                     if let best = shares.bestDay {
-                        cell("Busiest day", "\(best.sticks) sticks", note: Text(verbatim: weekdayName(for: best.dayIdentifier)))
+                        cell(
+                            "Busiest day",
+                            String(format: String(localized: "%lld sticks"), best.sticks),
+                            note: Text(verbatim: weekdayName(for: best.dayIdentifier))
+                        )
                     } else {
                         cell("Busiest day", "–", note: Text("No records yet"))
                     }
@@ -461,9 +465,16 @@ struct StatsView: View {
                         Text(verbatim: row.device.name).font(.subheadline)
                         Spacer(minLength: 8)
                         if let counters = row.counters {
-                            Text("\(counters.sticks) sticks · \(counters.puffs) puffs · \(String(format: "%.0f", Double(counters.heatingSeconds) / 3600)) h")
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
+                            Text(
+                                String(
+                                    format: String(localized: "%lld sticks · %lld puffs · %@ h"),
+                                    counters.sticks,
+                                    counters.puffs,
+                                    String(format: "%.0f", Double(counters.heatingSeconds) / 3600)
+                                )
+                            )
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
                         } else {
                             Text("not read yet").font(.caption).foregroundStyle(.secondary)
                         }
@@ -612,7 +623,7 @@ struct StatsView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Metric.tilePadding)
-        .background(Palette.tile, in: .rect(cornerRadius: Metric.tileRadius))
+        .background(Color.primary.opacity(0.07), in: .rect(cornerRadius: Metric.tileRadius))
         .accessibilityElement(children: .combine)
     }
 
