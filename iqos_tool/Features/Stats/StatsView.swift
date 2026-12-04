@@ -103,7 +103,9 @@ struct StatsView: View {
                                 label: bucketLabel(pinned),
                                 isPriced: totals.isPriced,
                                 colors: deviceColors,
-                                onClear: { self.pinned = nil }
+                                onClear: {
+                                    withAnimation(Motion.settle) { self.pinned = nil }
+                                }
                             )
                             .transition(.opacity.combined(with: .move(edge: .top)))
                         }
@@ -133,6 +135,10 @@ struct StatsView: View {
                 .padding(.bottom, Metric.screenPadding)
             }
             .background(BackgroundWash())
+            .sensoryFeedback(.selection, trigger: period)
+            .sensoryFeedback(.selection, trigger: manager.settings.statisticsDeviceIDs)
+            .sensoryFeedback(.impact(weight: .light), trigger: anchor)
+            .sensoryFeedback(.impact(weight: .light), trigger: pinned?.start)
             .navigationTitle("Statistics")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
