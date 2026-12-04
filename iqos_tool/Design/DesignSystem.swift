@@ -50,15 +50,16 @@ enum Palette {
     }
 }
 
-/// The app's one card surface.
+/// The app's one card surface: a pane of glass whose edge says what state it is in.
 ///
-/// A grouped-content surface, not a material. Glass is for chrome that floats over
-/// scrolling content; a stack of translucent cards puts a light surface on a light
-/// surface, and the text inside loses the contrast it was relying on. This is opaque,
-/// adapts to both appearances, and is the only place card chrome is defined.
+/// One layer of glass per screen region. Glass earns its name by refracting what is
+/// behind it, so the page carries a soft tinted wash to refract and the card stays a
+/// single pane - what made the old cards unreadable was a glass tile *inside* a glass
+/// card, which stacks two light surfaces and leaves the text nothing to sit on.
 ///
-/// State is carried by the rim and a faint wash rather than by a filled background, so
-/// a card that is "on" still reads as the same object as one that is "off".
+/// State is carried by the tint in the glass, a brighter rim, and a coloured shadow that
+/// lifts the card off the page: on = the setting is live, off = a neutral pane, unknown
+/// = a neutral pane that never claims either.
 enum CardState {
     /// The setting is on, or the device is reachable.
     case on
@@ -74,37 +75,76 @@ struct Card<Content: View>: View {
     var padding: CGFloat = Metric.cardPadding
     @ViewBuilder var content: Content
 
+    private var isOn: Bool { state == .on }
+
     private var rimColor: Color {
-        switch state {
-        case .on: return tint.opacity(0.55)
-        case .off: return Palette.separator
-        case .unknown: return Palette.separator
-        }
+        isOn ? tint.opacity(0.70) : Color.white.opacity(0.16)
     }
 
-    private var rimWidth: CGFloat {
-        state == .on ? 1.5 : 1
-    }
-
-    private var wash: Color {
-        state == .on ? tint.opacity(0.07) : .clear
-    }
+    private var rimWidth: CGFloat { isOn ? 1.5 : 1 }
 
     var body: some View {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                RoundedRectangle(cornerRadius: Metric.cardRadius, style: .continuous)
-                    .fill(Palette.grouped)
-                RoundedRectangle(cornerRadius: Metric.cardRadius, style: .continuous)
-                    .fill(wash)
-            }
+            .glassEffect(
+                // No `.interactive()`: it asks the glass for per-frame feedback, and a
+                // device card re-renders on every status change - which the system then
+                // reports as "glassEffect() tried to update multiple times per frame".
+                isOn ? .regular.tint(tint.opacity(0.20)) : .regular,
+                in: .rect(cornerRadius: Metric.cardRadius)
+            )
             .overlay {
                 RoundedRectangle(cornerRadius: Metric.cardRadius, style: .continuous)
                     .strokeBorder(rimColor, lineWidth: rimWidth)
             }
-            .animation(.smooth(duration: 0.22), value: state)
+            .shadow(
+                color: isOn ? tint.opacity(0.30) : .black.opacity(0.10),
+                radius: isOn ? 16 : 10,
+                y: isOn ? 2 : 4
+            )
+            .animation(.smooth(duration: 0.25), value: state)
+    }
+}
+
+/// What the glass has to refract.
+///
+/// A flat background makes a pane of glass read as a slightly dirty rectangle: the
+/// material has nothing to pick up. Three very soft colour fields, one per metric tint,
+/// give it depth without becoming decoration of their own - they are felt, not read.
+struct BackgroundWash: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var strength: Double { colorScheme == .dark ? 1 : 0.6 }
+
+    var body: some View {
+        ZStack {
+            Palette.screen
+            GeometryReader { geometry in
+                let width = geometry.size.width
+                ZStack {
+                    RadialGradient(
+                        colors: [Color.metricTint(.sticks).opacity(0.30 * strength), .clear],
+                        center: .topLeading,
+                        startRadius: 0,
+                        endRadius: width * 1.15
+                    )
+                    RadialGradient(
+                        colors: [Color.accentColor.opacity(0.20 * strength), .clear],
+                        center: .topTrailing,
+                        startRadius: 0,
+                        endRadius: width * 0.95
+                    )
+                    RadialGradient(
+                        colors: [Color.metricTint(.puffs).opacity(0.18 * strength), .clear],
+                        center: .bottomTrailing,
+                        startRadius: 0,
+                        endRadius: width * 1.05
+                    )
+                }
+            }
+        }
+        .ignoresSafeArea()
     }
 }
 
@@ -155,16 +195,25 @@ extension SectionHeading where Trailing == EmptyView {
     }
 }
 
-/// One figure with a label, used inside `Card`s and in the metric rows.
+/// One figure with a label.
 ///
-/// A tile is a label and a number, not another surface: nesting a tile's background in
-/// a card's produced two outlines a few points apart, which read as a mistake.
+/// Two surfaces, because a tile appears in two places: standing on the page next to its
+/// neighbours (a pane of glass, like the cards) or inside a card (a tinted well, never a
+/// second pane - glass inside glass is what makes text impossible to read).
 struct MetricTile: View {
+    enum Surface {
+        /// On the page, beside other tiles. Glass.
+        case glass
+        /// Inside a card. A tinted well.
+        case inset
+    }
+
     let title: LocalizedStringKey
     let value: String
     var caption: String?
     var icon: String?
     var tint: Color = .accentColor
+    var surface: Surface = .glass
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -197,7 +246,25 @@ struct MetricTile: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Metric.tilePadding)
-        .background(Palette.tile, in: .rect(cornerRadius: Metric.tileRadius))
+        .modifier(TileSurface(surface: surface, tint: tint))
+    }
+}
+
+private struct TileSurface: ViewModifier {
+    let surface: MetricTile.Surface
+    let tint: Color
+
+    func body(content: Content) -> some View {
+        switch surface {
+        case .glass:
+            content.glassEffect(.regular, in: .rect(cornerRadius: Metric.tileRadius))
+        case .inset:
+            content.background(tint.opacity(0.12), in: .rect(cornerRadius: Metric.tileRadius))
+                .overlay {
+                    RoundedRectangle(cornerRadius: Metric.tileRadius)
+                        .strokeBorder(tint.opacity(0.22))
+                }
+        }
     }
 }
 
