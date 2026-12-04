@@ -1109,8 +1109,8 @@ final class DeviceManager: ObservableObject {
     }
 
     static func describe(_ error: Error) -> String {
-        if let error = error as? IQOSError {
-            return String(describing: error)
+        if let described = (error as? LocalizedError)?.errorDescription {
+            return described
         }
         return error.localizedDescription
     }
