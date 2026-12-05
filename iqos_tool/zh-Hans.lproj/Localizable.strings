@@ -22,15 +22,15 @@
 "%lld reads · by the time they happened" = "%lld 次读取 · 依实际读取时间";
 "%lld sticks · %lld puffs · %@ h" = "%lld 支 · %lld 口 · %@ 小时";
 "%lld sticks" = "%lld 支";
+"%lld sticks a pack, so %@ a stick." = "一包 %lld 支，每支 %@。";
 "%lld sticks · %lld puffs" = "%lld 支 · %lld 口";
 ", %lld fewer than last period." = "，比上一段少 %lld 支。";
 ", %lld more than last period." = "，比上一段多 %lld 支。";
 ", the same as last period." = "，和上一段相同。";
 /* Simplified Chinese (zh-Hans) */
 "390 pt wide, exactly a phone screen" = "宽 390 pt，正好是手机屏幕宽度";
-"A backup holds the recorded usage, the paired devices and the settings. Importing supports merging into what is already here, or replacing it." = "备份包含已记录的使用量、已配对设备与设置。导入时可以选择合并到现有数据，或直接替换。";
-"A lock will end silently. Open iOS settings and allow notifications for IQ Tool to be told when it lifts." = "锁定会静默结束。到 iOS 设置里允许 IQ Tool 的通知，才能在解锁时收到提醒。";
-"A pack is %lld sticks, so one stick is %@." = "一包 %lld 支，所以一支 %@。";
+"A lock starts when a stick is counted. It has to end while the app can still reach the device, so it never runs past %lld minutes." = "计入新的一支时开始锁定。锁定必须在本应用还能连上设备时结束，所以上限为 %lld 分钟。";
+"A lock will end without telling you." = "锁定会静默结束。";
 "A pack is 20 sticks, so one stick is" = "一包 20 支，因此每支为";
 "About %@ puffs per stick over that lifetime." = "以终身平均计算，每支约 %@ 口。";
 "Access Unavailable" = "无法使用";
@@ -141,8 +141,8 @@
 "Diagnostics updated" = "诊断数据已更新";
 "Do you want to price the days recorded before a price was set as well?" = "是否要为设置价格之前记录的日期补上金额？";
 "Done" = "完成";
+"Drag across the chart to read a bar." = "在图表上拖动可读取某根柱子。";
 "Each cell is that day's sticks" = "格子里是当天的支数";
-"Each row is the moment the app connected and saw the lifetime counters grow. The device does not record per-stick times, so these are the most precise times there are." = "每一行都是 App 连上装置、读到终身计数增加的那一刻。装置本身不记录每支的时间，所以这是能拿到的最精确时间。";
 "Eco" = "节能";
 "Eco battery mode" = "Eco 电池模式";
 "Enable gesture control on supported devices" = "在支持的设备上启用体感控制";
@@ -151,7 +151,6 @@
 "Every %d seconds" = "每 %d 秒";
 "Every day" = "每天";
 "Everything recorded is merged unless you filter" = "未筛选时所有记录合并显示";
-"Everything recorded is merged unless you filter. The switch keeps a device's readings going in the background." = "除非你筛选，否则所有记录都会合在一起。开关决定这台设备是否在后台继续读取。";
 "Export Debug ZIP" = "导出 Debug ZIP";
 "Export backup" = "导出备份";
 "Export diagnostics" = "导出诊断";
@@ -192,7 +191,9 @@
 "Import finished" = "导入完成";
 "Indicator Light" = "指示灯";
 "Indoor" = "室内";
+"Its readings are kept. Rename it later if you like." = "读数会保留，之后可以改名。";
 "Last read" = "上次读取";
+"Last value you set." = "你上次设定的值。";
 "Lifetime on the device" = "设备终身累计";
 "Lifetime totals" = "终身累计";
 "Light" = "浅色";
@@ -207,7 +208,7 @@
 "Manual Stop" = "手动停止";
 "Menu" = "菜单";
 "Merge into this phone" = "合并到本机";
-"Merge keeps what is already on this phone and adds the file's days without counting any of them twice. Replace discards this phone's usage, devices and settings and uses the file's instead." = "合并会保留这台手机上已有的数据，并加入文件中的日期，且不会重复计算同一天。替换会丢弃这台手机的使用量、设备与设置，改用文件中的内容。";
+"Merge keeps this phone's days and adds the file's. Replace discards this phone's usage, devices and settings." = "合并保留本机的记录并加入文件中的；替换会丢弃本机的使用记录、设备与设置。";
 "Minutes are a whole number" = "分钟必须是整数";
 "Model" = "型号";
 "Month" = "月份";
@@ -238,14 +239,15 @@
 "No usage recorded for this day" = "这一天没有使用记录";
 "No, exit" = "否，退出";
 "No, start from now" = "否，从现在开始";
+"None selected means all of them." = "不选即表示全部。";
 "Not Connected" = "未连接";
 "Not now" = "暂不";
 "Not read yet" = "尚未读取";
-"Not read yet — the value shown is the last one you set." = "尚未读取，当前显示的是你上次设置的值。";
-"Not read yet. The device reports its lifetime counters with the rest of the diagnostics." = "尚未读取。设备的终身计数器会随其他诊断一起回报。";
+"Not read yet." = "尚未读取。";
 "Nothing came back" = "Nothing came back";
 "Nothing found yet" = "尚未发现设备";
 "Nothing recorded in this range yet. The app can only record usage while it can reach the device." = "此区间尚无记录。应用只能在连上设备时记录使用量。";
+"Nothing recorded in this range." = "此区间没有记录。";
 "Notifications are off" = "通知已关闭";
 "Numbers come from the device's own counters" = "数字来自装置自己的计数器";
 "OK" = "好";
@@ -266,7 +268,6 @@
 "Pair" = "配对";
 "Pair a device" = "配对设备";
 "Paired" = "已配对";
-"Pairing keeps the device's readings. You can rename it afterwards." = "配对后会保留设备的读数，之后可以重命名。";
 "Pause Mode" = "暂停模式";
 "Peak %@:00 · %lld sticks" = "最常在 %@:00 · %lld 支";
 "Per day" = "每日";
@@ -281,10 +282,8 @@
 "Pick a date" = "选择日期";
 "Pick up %@ to unlock it. The app can only unlock it while it can reach it." = "拿起 %@ 即可解锁。App 只有在能连上设备时才能解锁。";
 "Pick" = "选择";
-"Pick one or more. Selecting none means all of them. Each bar is split by device colour." = "选一台或多台；不选任何一台等于全部。图表的每根柱子会用不同颜色分段显示各台装置。";
 "Please read for %d more seconds" = "请再阅读 %d 秒";
 "Preparing…" = "正在准备…";
-"Press and drag across the chart to read a bar; the numbers stay below after you let go." = "按住并拖动图表可读取某一根柱子；手指放开后数字会留在下方。";
 "Previous Month" = "上个月";
 "Previous" = "上一段";
 "Price cleared" = "价格已清除";
@@ -380,9 +379,10 @@
 "The device's reply could not be read." = "无法读取设备的回应。";
 "The image follows the current light or dark appearance" = "图片跟随目前的浅色或深色主题";
 "The lifetime view has no comparable time axis, so there is no chart. The lifetime totals and the read log below cover everything." = "全部期间没有可比较的时间轴，因此不画图表。下面的终身累计与记录明细涵盖所有资料。";
-"The lock is applied the moment a new stick is counted. The app can only unlock the device while it can reach it, so the maximum stays at %lld minutes and the app reminds you when a lock is still on." = "健康锁定会在计入新的一支时立刻生效。App 只有在能连上设备时才能解锁，所以上限保持为 %lld 分钟，锁定仍生效时 App 会提醒你。";
 "The message to the device could not be built." = "无法组装要发送给设备的指令。";
+"The moment each read saw the counters grow. The device keeps no per-stick times." = "每次读取看到计数增长的时刻。设备不记录每支的时间。";
 "The shape of this period" = "这段期间的规律";
+"The switch keeps a device reading in the background." = "开关决定该设备是否在后台读取。";
 "This app contains information about a nicotine product and is not intended for you." = "本应用包含尼古丁产品信息，不适合你使用。";
 "This app has watched %lld sticks and %lld puffs grow since it was paired." = "本应用自配对以来观察到增长 %lld 支、%lld 口。";
 "This app is for educational and research purposes only. All actual rights belong to Philip Morris International." = "本 App 仅用于教育与研究目的，一切实际权利归 Philip Morris International 所有。";
@@ -395,7 +395,6 @@
 "This device is no longer in the list." = "此设备已不在列表中。";
 "This model is not supported" = "不支持此型号";
 "This month" = "本月";
-"This range has nothing recorded yet. Usage is only counted while the app can reach a device." = "此区间尚无记录。只有在 App 能连上装置时才会记录使用量。";
 "This week" = "这一周";
 "This year" = "今年";
 "Time / stick" = "每支时间";
@@ -414,7 +413,7 @@
 "Track what your sticks cost" = "记录每一支的花费";
 "Tracked days" = "有记录的天数";
 "Try now" = "立即尝试";
-"Two devices of the same model look alike; the name is yours to choose." = "同型号的两台设备看起来一样，名称由你决定。";
+"Two of the same model look alike." = "同型号的两台长得一样。";
 "Unknown device" = "未知设备";
 "Unlock" = "解锁";
 "Unlocking device" = "正在解锁设备";
@@ -427,6 +426,7 @@
 "Updating vibration" = "正在更新振动";
 "Usage History" = "使用历史";
 "Usage on %@" = "%@ 的使用量";
+"Usage, paired devices and settings." = "包含使用记录、已配对设备与设置。";
 "Used to turn sticks into money" = "把支数换算成金额";
 "Users born after the eligible year cannot continue." = "出生年份晚于允许年份的用户无法继续。";
 "Vibrate after manual termination" = "手动终止后振动";
@@ -481,7 +481,7 @@
 "heating per stick" = "每支加热时长";
 "hours" = "小时";
 "hours heating" = "小时加热";
-"iOS wakes the app when a paired device becomes reachable, which is why the app notices a puff even after being closed. It also grants an opportunistic refresh task — minutes or hours, at the system's discretion. Neither is a timer, so the device is only read when you use it or the system decides to." = "当已配对设备变得可连接时，iOS 会唤醒应用，因此即使应用已被关闭也能发现新的使用。系统还会视情况授予一次后台刷新任务，可能是几分钟也可能是几小时。两者都不是定时器，所以只有在使用设备或系统决定时才会读取。";
+"iOS decides when this runs: when a device becomes reachable, and occasionally in the background. Neither is a timer." = "由 iOS 决定何时运行：设备可连接时，以及偶尔在后台。都不是定时器。";
 "late night" = "深夜";
 "longest %lld" = "最多 %lld 天";
 "midday" = "中午";

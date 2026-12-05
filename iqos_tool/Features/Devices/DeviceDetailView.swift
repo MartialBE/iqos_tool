@@ -97,7 +97,7 @@ struct DeviceDetailView: View {
             Button("Cancel", role: .cancel) {}
             Button("Save") { manager.rename(deviceID, to: renameText) }
         } message: {
-            Text("Two devices of the same model look alike; the name is yours to choose.")
+            Text("Two of the same model look alike.")
         }
         .onAppear {
             brightnessDraft = Double(status.brightnessPercent ?? 100)
@@ -259,7 +259,7 @@ struct DeviceDetailView: View {
             .disabled(status.isBusy)
             .padding(.leading, 34)
             if status.brightnessPercent == nil {
-                Text("Not read yet — the value shown is the last one you set.")
+                Text("Last value you set.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.leading, 34)
@@ -402,7 +402,7 @@ struct DeviceDetailView: View {
                         .foregroundStyle(.secondary)
                     }
                 } else {
-                    Text("Not read yet. The device reports its lifetime counters with the rest of the diagnostics.")
+                    Text("Not read yet.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

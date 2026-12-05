@@ -27,7 +27,7 @@ struct ReadLogView: View {
             } header: {
                 Text(rangeTitle)
             } footer: {
-                Text("Each row is the moment the app connected and saw the lifetime counters grow. The device does not record per-stick times, so these are the most precise times there are.")
+                Text("The moment each read saw the counters grow. The device keeps no per-stick times.")
             }
 
             Section {

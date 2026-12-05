@@ -101,7 +101,7 @@ struct SettingsView: View {
                     if let target = renameTargetID { manager.rename(target, to: renameText) }
                 }
             } message: {
-                Text("Two devices of the same model look alike; the name is yours to choose.")
+                Text("Two of the same model look alike.")
             }
             .sheet(item: $share) { prepared in
                 ShareSheet(items: [prepared.url])
@@ -180,7 +180,7 @@ struct SettingsView: View {
             Text("Pricing")
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
-                Text("A pack is \(PackPricingConstants.sticksPerPack) sticks, so one stick is \(MoneyFormat.compact(manager.settings.perStickPrice)).")
+                Text("\(PackPricingConstants.sticksPerPack) sticks a pack, so \(MoneyFormat.compact(manager.settings.perStickPrice)) a stick.")
                 if let priceConfirmation {
                     SaveReceipt(message: priceConfirmation.message)
                 }
@@ -288,7 +288,7 @@ struct SettingsView: View {
         } header: {
             Text("Health lock")
         } footer: {
-            Text("The lock is applied the moment a new stick is counted. The app can only unlock the device while it can reach it, so the maximum stays at \(manager.settings.healthLockMaximumMinutes) minutes and the app reminds you when a lock is still on.")
+            Text("A lock starts when a stick is counted. It has to end while the app can still reach the device, so it never runs past \(manager.settings.healthLockMaximumMinutes) minutes.")
         }
     .listRowBackground(Rectangle().fill(.regularMaterial))
     }
@@ -315,7 +315,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Label("Notifications are off", systemImage: "bell.slash")
                     .foregroundStyle(.orange)
-                Text("A lock will end silently. Open iOS settings and allow notifications for IQ Tool to be told when it lifts.")
+                Text("A lock will end without telling you.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Button("Open Settings") {
@@ -359,7 +359,7 @@ struct SettingsView: View {
         } header: {
             Text("Background reading")
         } footer: {
-            Text("iOS wakes the app when a paired device becomes reachable, which is why the app notices a puff even after being closed. It also grants an opportunistic refresh task — minutes or hours, at the system's discretion. Neither is a timer, so the device is only read when you use it or the system decides to.")
+            Text("iOS decides when this runs: when a device becomes reachable, and occasionally in the background. Neither is a timer.")
         }
     .listRowBackground(Rectangle().fill(.regularMaterial))
     }
@@ -416,7 +416,7 @@ struct SettingsView: View {
         } header: {
             Text("Devices")
         } footer: {
-            Text("Everything recorded is merged unless you filter. The switch keeps a device's readings going in the background.")
+            Text("The switch keeps a device reading in the background.")
         }
     .listRowBackground(Rectangle().fill(.regularMaterial))
     }
@@ -447,7 +447,7 @@ struct SettingsView: View {
         } header: {
             Text("Data")
         } footer: {
-            Text("A backup holds the recorded usage, the paired devices and the settings. Importing supports merging into what is already here, or replacing it.")
+            Text("Usage, paired devices and settings.")
         }
     .listRowBackground(Rectangle().fill(.regularMaterial))
     }
@@ -529,7 +529,7 @@ struct SettingsView: View {
                 } header: {
                     Text("How to apply it")
                 } footer: {
-                    Text("Merge keeps what is already on this phone and adds the file's days without counting any of them twice. Replace discards this phone's usage, devices and settings and uses the file's instead.")
+                    Text("Merge keeps this phone's days and adds the file's. Replace discards this phone's usage, devices and settings.")
                 }
             }
             .navigationTitle("Import backup")

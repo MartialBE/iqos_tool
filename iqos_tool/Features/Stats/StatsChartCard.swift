@@ -149,11 +149,11 @@ struct StatsChartCard: View {
                 }
 
                 if buckets.allSatisfy({ $0.total.sticks == 0 }) {
-                    Text("This range has nothing recorded yet. Usage is only counted while the app can reach a device.")
+                    Text("Nothing recorded in this range.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
-                    Text("Press and drag across the chart to read a bar; the numbers stay below after you let go.")
+                    Text("Drag across the chart to read a bar.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

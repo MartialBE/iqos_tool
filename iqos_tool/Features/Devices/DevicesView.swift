@@ -290,7 +290,7 @@ struct DeviceScannerSheet: View {
                         Text(manager.isScanning ? "Scanning…" : "Scan stopped")
                     }
                 } footer: {
-                    Text("Pairing keeps the device's readings. You can rename it afterwards.")
+                    Text("Its readings are kept. Rename it later if you like.")
                 }
             }
             .navigationTitle("Pair a device")

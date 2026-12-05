@@ -59,7 +59,7 @@ struct StatsDevicePicker: View {
                 } header: {
                     Text("Which devices to show")
                 } footer: {
-                    Text("Pick one or more. Selecting none means all of them. Each bar is split by device colour.")
+                    Text("None selected means all of them.")
                 }
             }
             .navigationTitle("Devices")

@@ -22,14 +22,14 @@
 "%lld reads · by the time they happened" = "%lld reads · by the time they happened";
 "%lld sticks · %lld puffs · %@ h" = "%lld sticks · %lld puffs · %@ h";
 "%lld sticks" = "%lld sticks";
+"%lld sticks a pack, so %@ a stick." = "%lld sticks a pack, so %@ a stick.";
 "%lld sticks · %lld puffs" = "%lld sticks · %lld puffs";
 ", %lld fewer than last period." = ", %lld fewer than last period.";
 ", %lld more than last period." = ", %lld more than last period.";
 ", the same as last period." = ", the same as last period.";
 "390 pt wide, exactly a phone screen" = "390 pt wide, exactly a phone screen";
-"A backup holds the recorded usage, the paired devices and the settings. Importing supports merging into what is already here, or replacing it." = "A backup holds the recorded usage, the paired devices and the settings. Importing supports merging into what is already here, or replacing it.";
-"A lock will end silently. Open iOS settings and allow notifications for IQ Tool to be told when it lifts." = "A lock will end silently. Open iOS settings and allow notifications for IQ Tool to be told when it lifts.";
-"A pack is %lld sticks, so one stick is %@." = "A pack is %lld sticks, so one stick is %@.";
+"A lock starts when a stick is counted. It has to end while the app can still reach the device, so it never runs past %lld minutes." = "A lock starts when a stick is counted. It has to end while the app can still reach the device, so it never runs past %lld minutes.";
+"A lock will end without telling you." = "A lock will end without telling you.";
 "A pack is 20 sticks, so one stick is" = "A pack is 20 sticks, so one stick is";
 "About %@ puffs per stick over that lifetime." = "About %@ puffs per stick over that lifetime.";
 "Access Unavailable" = "Access Unavailable";
@@ -140,8 +140,8 @@
 "Diagnostics updated" = "Diagnostics updated";
 "Do you want to price the days recorded before a price was set as well?" = "Do you want to price the days recorded before a price was set as well?";
 "Done" = "Done";
+"Drag across the chart to read a bar." = "Drag across the chart to read a bar.";
 "Each cell is that day's sticks" = "Each cell is that day's sticks";
-"Each row is the moment the app connected and saw the lifetime counters grow. The device does not record per-stick times, so these are the most precise times there are." = "Each row is the moment the app connected and saw the lifetime counters grow. The device does not record per-stick times, so these are the most precise times there are.";
 "Eco" = "Eco";
 "Eco battery mode" = "Eco battery mode";
 "Enable gesture control on supported devices" = "Enable gesture control on supported devices";
@@ -150,7 +150,6 @@
 "Every %d seconds" = "Every %d seconds";
 "Every day" = "Every day";
 "Everything recorded is merged unless you filter" = "Everything recorded is merged unless you filter";
-"Everything recorded is merged unless you filter. The switch keeps a device's readings going in the background." = "Everything recorded is merged unless you filter. The switch keeps a device's readings going in the background.";
 "Export Debug ZIP" = "Export Debug ZIP";
 "Export backup" = "Export backup";
 "Export diagnostics" = "Export diagnostics";
@@ -191,7 +190,9 @@
 "Import finished" = "Import finished";
 "Indicator Light" = "Indicator Light";
 "Indoor" = "Indoor";
+"Its readings are kept. Rename it later if you like." = "Its readings are kept. Rename it later if you like.";
 "Last read" = "Last read";
+"Last value you set." = "Last value you set.";
 "Lifetime on the device" = "Lifetime on the device";
 "Lifetime totals" = "Lifetime totals";
 "Light" = "Light";
@@ -206,7 +207,7 @@
 "Manual Stop" = "Manual Stop";
 "Menu" = "Menu";
 "Merge into this phone" = "Merge into this phone";
-"Merge keeps what is already on this phone and adds the file's days without counting any of them twice. Replace discards this phone's usage, devices and settings and uses the file's instead." = "Merge keeps what is already on this phone and adds the file's days without counting any of them twice. Replace discards this phone's usage, devices and settings and uses the file's instead.";
+"Merge keeps this phone's days and adds the file's. Replace discards this phone's usage, devices and settings." = "Merge keeps this phone's days and adds the file's. Replace discards this phone's usage, devices and settings.";
 "Minutes are a whole number" = "Minutes are a whole number";
 "Model" = "Model";
 "Month" = "Month";
@@ -237,14 +238,15 @@
 "No usage recorded for this day" = "No usage recorded for this day";
 "No, exit" = "No, exit";
 "No, start from now" = "No, start from now";
+"None selected means all of them." = "None selected means all of them.";
 "Not Connected" = "Not Connected";
 "Not now" = "Not now";
 "Not read yet" = "Not read yet";
-"Not read yet — the value shown is the last one you set." = "Not read yet — the value shown is the last one you set.";
-"Not read yet. The device reports its lifetime counters with the rest of the diagnostics." = "Not read yet. The device reports its lifetime counters with the rest of the diagnostics.";
+"Not read yet." = "Not read yet.";
 "Nothing came back" = "Nothing came back";
 "Nothing found yet" = "Nothing found yet";
 "Nothing recorded in this range yet. The app can only record usage while it can reach the device." = "Nothing recorded in this range yet. The app can only record usage while it can reach the device.";
+"Nothing recorded in this range." = "Nothing recorded in this range.";
 "Notifications are off" = "Notifications are off";
 "Numbers come from the device's own counters" = "Numbers come from the device's own counters";
 "OK" = "OK";
@@ -265,7 +267,6 @@
 "Pair" = "Pair";
 "Pair a device" = "Pair a device";
 "Paired" = "Paired";
-"Pairing keeps the device's readings. You can rename it afterwards." = "Pairing keeps the device's readings. You can rename it afterwards.";
 "Pause Mode" = "Pause Mode";
 "Peak %@:00 · %lld sticks" = "Peak %@:00 · %lld sticks";
 "Per day" = "Per day";
@@ -280,10 +281,8 @@
 "Pick a date" = "Pick a date";
 "Pick up %@ to unlock it. The app can only unlock it while it can reach it." = "Pick up %@ to unlock it. The app can only unlock it while it can reach it.";
 "Pick" = "Pick";
-"Pick one or more. Selecting none means all of them. Each bar is split by device colour." = "Pick one or more. Selecting none means all of them. Each bar is split by device colour.";
 "Please read for %d more seconds" = "Please read for %d more seconds";
 "Preparing…" = "Preparing…";
-"Press and drag across the chart to read a bar; the numbers stay below after you let go." = "Press and drag across the chart to read a bar; the numbers stay below after you let go.";
 "Previous Month" = "Previous Month";
 "Previous" = "Previous";
 "Price cleared" = "Price cleared";
@@ -379,9 +378,10 @@
 "The device's reply could not be read." = "The device's reply could not be read.";
 "The image follows the current light or dark appearance" = "The image follows the current light or dark appearance";
 "The lifetime view has no comparable time axis, so there is no chart. The lifetime totals and the read log below cover everything." = "The lifetime view has no comparable time axis, so there is no chart. The lifetime totals and the read log below cover everything.";
-"The lock is applied the moment a new stick is counted. The app can only unlock the device while it can reach it, so the maximum stays at %lld minutes and the app reminds you when a lock is still on." = "The lock is applied the moment a new stick is counted. The app can only unlock the device while it can reach it, so the maximum stays at %lld minutes and the app reminds you when a lock is still on.";
 "The message to the device could not be built." = "The message to the device could not be built.";
+"The moment each read saw the counters grow. The device keeps no per-stick times." = "The moment each read saw the counters grow. The device keeps no per-stick times.";
 "The shape of this period" = "The shape of this period";
+"The switch keeps a device reading in the background." = "The switch keeps a device reading in the background.";
 "This app contains information about a nicotine product and is not intended for you." = "This app contains information about a nicotine product and is not intended for you.";
 "This app has watched %lld sticks and %lld puffs grow since it was paired." = "This app has watched %lld sticks and %lld puffs grow since it was paired.";
 "This app is for educational and research purposes only. All actual rights belong to Philip Morris International." = "This app is for educational and research purposes only. All actual rights belong to Philip Morris International.";
@@ -394,7 +394,6 @@
 "This device is no longer in the list." = "This device is no longer in the list.";
 "This model is not supported" = "This model is not supported";
 "This month" = "This month";
-"This range has nothing recorded yet. Usage is only counted while the app can reach a device." = "This range has nothing recorded yet. Usage is only counted while the app can reach a device.";
 "This week" = "This week";
 "This year" = "This year";
 "Time / stick" = "Time / stick";
@@ -413,7 +412,7 @@
 "Track what your sticks cost" = "Track what your sticks cost";
 "Tracked days" = "Tracked days";
 "Try now" = "Try now";
-"Two devices of the same model look alike; the name is yours to choose." = "Two devices of the same model look alike; the name is yours to choose.";
+"Two of the same model look alike." = "Two of the same model look alike.";
 "Unknown device" = "Unknown device";
 "Unlock" = "Unlock";
 "Unlocking device" = "Unlocking device";
@@ -426,6 +425,7 @@
 "Updating vibration" = "Updating vibration";
 "Usage History" = "Usage History";
 "Usage on %@" = "Usage on %@";
+"Usage, paired devices and settings." = "Usage, paired devices and settings.";
 "Used to turn sticks into money" = "Used to turn sticks into money";
 "Users born after the eligible year cannot continue." = "Users born after the eligible year cannot continue.";
 "Vibrate after manual termination" = "Vibrate after manual termination";
@@ -480,7 +480,7 @@
 "heating per stick" = "heating per stick";
 "hours" = "hours";
 "hours heating" = "hours heating";
-"iOS wakes the app when a paired device becomes reachable, which is why the app notices a puff even after being closed. It also grants an opportunistic refresh task — minutes or hours, at the system's discretion. Neither is a timer, so the device is only read when you use it or the system decides to." = "iOS wakes the app when a paired device becomes reachable, which is why the app notices a puff even after being closed. It also grants an opportunistic refresh task — minutes or hours, at the system's discretion. Neither is a timer, so the device is only read when you use it or the system decides to.";
+"iOS decides when this runs: when a device becomes reachable, and occasionally in the background. Neither is a timer." = "iOS decides when this runs: when a device becomes reachable, and occasionally in the background. Neither is a timer.";
 "late night" = "late night";
 "longest %lld" = "longest %lld";
 "midday" = "midday";
