@@ -115,7 +115,7 @@ and `0x91–0xA7` refused with code `0x02` on all three networks.
 | register | net | class | contents |
 |----------|-----|-------|----------|
 | `0x00` | C0 | text | firmware block: `16 00 91 04 03 …` → `145.4.3` |
-| `0x0C` | C0 | text | internal serial, ASCII, e.g. `TSN0000FAKE001` |
+| `0x0C` | C0 | text | internal serial, ASCII, 14 characters, e.g. `TSN0000FAKE001` |
 | `0x83` | C9 | scalar | u16 millivolts, e.g. `2437` → 2.437 V |
 | `0x84` | C0 | scalar | u16 hundredths °C, e.g. `1518` → 15.18 °C |
 | `0x86` | C9 | block | lifetime counters (see below) |
