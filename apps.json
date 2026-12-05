@@ -15,6 +15,14 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.5.4",
+          "buildVersion": "31",
+          "date": "2026-12-05",
+          "localizedDescription": "The app reads a device when it is awake, and stops fighting it when it is not. An IQOS switches its radio off until it is picked up or the power button is pressed, so the one-minute timer was spending twenty seconds per attempt on a device that could not answer and then backing off - while the app was on screen it should have been listening instead. It now scans for the known devices while it is in front and connects the instant one advertises, keeps that link while the app is on screen so a settings change is immediate rather than paying a two-to-twenty second connect, and hands every link back on the way into the background, at the end of a background wake-up, and whenever a read fails. A completed connection no longer announces itself as a background wake-up either: that scheduled a second pass on top of the one that had just finished, and that pass announced another, which is why the device was read every few seconds and its controls stayed disabled. The counter read also dropped the battery voltage register, which never answers on this firmware.",
+          "size": 3235516,
+          "minOSVersion": "26.4"
+        },
+        {
           "version": "2.5.3",
           "buildVersion": "30",
           "date": "2026-12-05",

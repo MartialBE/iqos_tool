@@ -380,11 +380,11 @@ public actor IQOSDevice {
         data.totalPuffs = counters.puffs
         data.usageSeconds = counters.usageSeconds
 
-        data.batteryVoltage = try? IQOSProtocolParser.voltage(
-            from: await request(IQOSProtocol.voltageRegister, timeout: 10)
-        )
+        // Deliberately no voltage read. `C9/0x83` does not answer on this firmware, so it
+        // cost a full timeout inside the one window that matters - the few seconds the
+        // device is awake - and nothing in the app reads the value anyway.
         data.temperature = try? IQOSProtocolParser.temperature(
-            from: await request(IQOSProtocol.temperatureRegister, timeout: 10)
+            from: await request(IQOSProtocol.temperatureRegister, timeout: 5)
         )
         return data
     }

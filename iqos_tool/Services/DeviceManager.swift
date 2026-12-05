@@ -144,6 +144,13 @@ final class DeviceManager: ObservableObject {
                 self?.handleDisconnect(identifier, reason: reason, wasIntentional: wasIntentional)
             }
         }
+        // The device only advertises while it is awake, so an advertisement is the one
+        // signal that a connection is possible right now.
+        client.onSighting = { [weak self] identifier in
+            Task { @MainActor [weak self] in
+                self?.handleSighting(identifier)
+            }
+        }
         // iOS waking the app for a pending connect used to end in a log line and
         // nothing else: the app was handed a live device and went back to sleep
         // without reading it. This is the whole point of the background mode.
@@ -314,55 +321,48 @@ final class DeviceManager: ObservableObject {
                 }
             }
 
-            // Everything below this is cosmetic and will be there on the next pass, but a
-            // background wake-up has no next pass until the device is awake again: read
-            // what cannot be recovered, then hand the link back before iOS suspends the
-            // app mid-command and leaves the device holding a peer that never returns.
-            if mode == .counters {
-                status.lastRead = Date()
-                status.isBusy = false
-                status.lastError = nil
-                statuses[id] = status
-                let elapsed = String(format: "%.1fs", Date().timeIntervalSince(started))
-                log(.info, "Wake-up read in \(elapsed)", deviceID: id)
-                registerSuccess(id)
-                if let index = knownDevices.firstIndex(where: { $0.id == id }) {
-                    knownDevices[index].lastSeen = Date()
+            // The display-only readings wait for a pass that happens while the app is on
+            // screen. A wake-up has seconds, and none of this can be missed: it is all
+            // there next time the device is awake.
+            if mode == .full {
+                if let battery = try? await device.readBatteryLevel() {
+                    status.battery = Int(battery)
                 }
-                await releaseLink(id)
-                return
+
+                // Settings are capability gated: asking a model that refuses the
+                // register would only produce an error to throw away.
+                if known.model.supports(.brightness) {
+                    status.brightnessPercent = (try? await device.readBrightnessPercentage()).map(Int.init)
+                }
+                if known.model.supports(.autoStart) {
+                    status.autoStart = try? await device.readAutoStartEnabled()
+                }
+                if known.model.supports(.flexPuff) {
+                    status.flexPuff = try? await device.readFlexPuffEnabled()
+                }
+                // Serial, product code and firmware never change for a device. Re-reading
+                // them every minute only spent the awake window on registers that could
+                // each cost a timeout.
+                if status.internalSerial == nil,
+                   let serial = try? await device.readInternalSerial(), !serial.isEmpty {
+                    status.internalSerial = serial
+                }
+                if status.productNumber == nil || status.firmware == nil,
+                   let deviceStatus = try? await device.readDeviceStatus() {
+                    status.productNumber = deviceStatus.productNumber
+                    status.firmware = deviceStatus.stickFirmware.description
+                }
+                if let info = known.serialNumber.map({ $0 }) {
+                    status.serialNumber = info
+                } else {
+                    status.serialNumber = await device.connectedDevice.deviceInfo.serialNumber
+                }
             }
 
-            if let battery = try? await device.readBatteryLevel() {
-                status.battery = Int(battery)
-            }
-
-            // Settings are capability gated: asking a model that refuses the
-            // register would only produce an error to throw away.
-            if known.model.supports(.brightness) {
-                status.brightnessPercent = (try? await device.readBrightnessPercentage()).map(Int.init)
-            }
-            if known.model.supports(.autoStart) {
-                status.autoStart = try? await device.readAutoStartEnabled()
-            }
-            if known.model.supports(.flexPuff) {
-                status.flexPuff = try? await device.readFlexPuffEnabled()
-            }
-            if let serial = try? await device.readInternalSerial(), !serial.isEmpty {
-                status.internalSerial = serial
-            }
-            if let deviceStatus = try? await device.readDeviceStatus() {
-                status.productNumber = deviceStatus.productNumber
-                status.firmware = deviceStatus.stickFirmware.description
-            }
-            if let info = known.serialNumber.map({ $0 }) {
-                status.serialNumber = info
-            } else {
-                status.serialNumber = await device.connectedDevice.deviceInfo.serialNumber
-            }
-
-            // Queued writes go first: applying the lock flag ends the link, so
-            // anything still queued after it would fail for no reason.
+            // Queued writes go first: applying the lock flag ends the link, so anything
+            // still queued after it would fail for no reason. Both run in either mode -
+            // a stick smoked while the app was away is exactly what the wake-up is for,
+            // and the lock it triggers has to be applied before the link goes.
             await drainPendingActions(for: known, device: device)
             await enforceHealthLock(for: known, device: device)
 
@@ -376,13 +376,17 @@ final class DeviceManager: ObservableObject {
             }
             statuses[id] = status
             let elapsed = String(format: "%.1fs", Date().timeIntervalSince(started))
-            log(
-                .info,
-                "Read in \(elapsed): battery \(status.battery.map { "\($0)%" } ?? "?"), "
-                    + "brightness \(status.brightnessPercent.map { "\($0)%" } ?? "?"), "
-                    + "firmware \(status.firmware ?? "?")",
-                deviceID: id
-            )
+            if mode == .counters {
+                log(.info, "Wake-up read in \(elapsed)", deviceID: id)
+            } else {
+                log(
+                    .info,
+                    "Read in \(elapsed): battery \(status.battery.map { "\($0)%" } ?? "?"), "
+                        + "brightness \(status.brightnessPercent.map { "\($0)%" } ?? "?"), "
+                        + "firmware \(status.firmware ?? "?")",
+                    deviceID: id
+                )
+            }
 
             registerSuccess(id)
 
@@ -393,7 +397,7 @@ final class DeviceManager: ObservableObject {
                 }
                 deviceStore.save(knownDevices)
             }
-            await releaseLink(id)
+            await endPass(id)
         } catch {
             liveDevices[id] = nil
             // The device tears the link down seconds after committing a lock flag and
@@ -587,9 +591,7 @@ final class DeviceManager: ObservableObject {
                     deviceID: id
                 )
             }
-            // Whatever happened, the link ends here rather than sitting open until
-            // iOS stops servicing it.
-            await self.releaseLink(id)
+            await self.endPass(id)
         }
     }
 
@@ -768,15 +770,31 @@ final class DeviceManager: ObservableObject {
             return
         }
         await enforceHealthLock(for: known, device: device)
+        await endPass(id)
+    }
+
+    /// End a pass: hand the link back if the app is going away, keep it if it is on
+    /// screen.
+    ///
+    /// Closing the link after every read is what made the app unusable in the
+    /// foreground. Opening one costs 2 to 20 seconds against a device that only wakes
+    /// when it is picked up, so every settings change - which needs a connection of its
+    /// own - either waited that long or timed out into a queued action, while a pass
+    /// every few seconds kept the device row busy and its controls disabled. A link is
+    /// only a liability once the app is suspended, and `enterBackground` closes every
+    /// one of them on the way out.
+    private func endPass(_ id: String) async {
+        guard isBackground else { return }
         await releaseLink(id)
     }
 
-    /// Hand the link back instead of leaving it up.
+    /// Hand the link back now, whatever the app is doing.
     ///
-    /// A link nobody reads is the failure this app produces on its own: iOS suspends
-    /// with the connection still open, stops servicing it, and the device is left
-    /// holding a peer that never answers - which is the state it needs a power cycle
-    /// to leave. Ending every pass here keeps the device's one connection slot free.
+    /// A link nobody services is the failure this app produces on its own: iOS suspends
+    /// with the connection still open, stops answering the device, and the device is
+    /// left holding a peer that never returns - which is the state it needs a power
+    /// cycle to leave. Called on the way to the background, at the end of a background
+    /// pass, and whenever a pass fails with a link in an unknown state.
     private func releaseLink(_ id: String) async {
         guard let uuid = UUID(uuidString: id) else { return }
         let wasOpen = client.isConnected(uuid)
@@ -800,11 +818,18 @@ final class DeviceManager: ObservableObject {
     /// restart the user has to do by hand.
     func enterBackground() {
         stopRefreshLoop()
-        let live = Array(liveDevices.keys)
+        // Scanning is a foreground privilege and the wake-up path is a pending connect, so
+        // the two never run together.
+        client.stopWatching()
+        // Every known device, not just the ones this object is holding a transport for: a
+        // pass that was in flight when the app went away can leave a peripheral connected
+        // with nothing cached behind it, and the one thing that must not survive this call
+        // is an open link.
+        let devices = Set(knownDevices.map(\.id)).union(liveDevices.keys)
         let armAfterwards = settings.backgroundRefreshEnabled
         Task { [weak self] in
             guard let self else { return }
-            for id in live {
+            for id in devices {
                 await self.releaseLink(id)
             }
             if armAfterwards {
@@ -822,8 +847,8 @@ final class DeviceManager: ObservableObject {
         log(.info, "Background watching \(knownDevices.count) device(s)", deviceID: nil)
     }
 
-    /// Called when the app returns: retry everything that was deferred, and start
-    /// reading on a timer while the app is actually open.
+    /// Called when the app returns: listen for the devices, retry what was deferred, and
+    /// refresh whatever is still linked.
     func enterForeground() {
         // A lock armed before the app was killed is still on screen when it comes back.
         refreshStatusCache()
@@ -835,16 +860,44 @@ final class DeviceManager: ObservableObject {
         // The loop is what tells a pass the app is on screen; one started before it
         // exists would read only the counters, the way a background wake-up does.
         startRefreshLoop()
+        startWatching()
         drainAllPending()
-        // The user is looking at the screen: try everything now, backoff included.
-        refreshAll(force: true)
+        refreshConnected()
     }
 
-    /// Read every known device on `autoRefreshInterval` while the app is in front.
+    /// Listen for the known devices while the app is in front.
     ///
-    /// iOS does not let a suspended app poll a BLE device, but a visible one can read
-    /// as often as it likes, and that is the interval the settings screen has always
-    /// promised. The loop is cancelled the moment the app leaves the foreground.
+    /// A sleeping IQOS refuses connections outright - it does not advertise, so a connect
+    /// simply times out - which makes a timer useless: it fired every minute into a device
+    /// that was asleep, spent twenty seconds on the attempt, and backed off. The
+    /// advertisement is the only signal that a link is possible, and reacting to it is
+    /// what turns "the device was awake for two seconds" into a recorded stick.
+    private func startWatching() {
+        let identifiers = Set(knownDevices.filter(\.isAutoRefreshEnabled).compactMap(\.uuid))
+        client.watch(identifiers: identifiers)
+    }
+
+    /// A known device is awake. Read it now, while it still is.
+    private func handleSighting(_ identifier: UUID) {
+        let id = identifier.uuidString
+        guard knownDevices.contains(where: { $0.id == id }) else { return }
+        guard !client.isConnected(identifier) else { return }
+        log(.info, "In range; reading it", deviceID: id)
+        refresh(id, mode: .full)
+    }
+
+    /// Read the devices that already have a link.
+    ///
+    /// A link the device has not torn down yet is what the timer is still good for: a
+    /// read costs nothing there, while a *connection* has to wait for an advertisement.
+    private func refreshConnected() {
+        for device in knownDevices where device.isAutoRefreshEnabled {
+            guard let uuid = device.uuid, client.isConnected(uuid) else { continue }
+            refresh(device.id)
+        }
+    }
+
+    /// Poll the devices that are already linked. Opening a link is not this loop's job.
     func startRefreshLoop() {
         stopRefreshLoop()
         let interval = TimeInterval(max(settings.autoRefreshInterval, 30))
@@ -853,10 +906,10 @@ final class DeviceManager: ObservableObject {
                 try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
                 guard !Task.isCancelled, let self else { return }
                 self.reapStuckReads()
-                self.refreshAll()
+                self.refreshConnected()
             }
         }
-        log(.info, "Refreshing every \(Int(interval))s while open", deviceID: nil)
+        log(.info, "Refreshing linked devices every \(Int(interval))s while open", deviceID: nil)
     }
 
     /// Drop a read that has been running for far longer than any real pass.

@@ -36,6 +36,8 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
     /// Called when a connection completes, including the ones iOS made for us while
     /// the app was suspended.
     public var onConnect: (@Sendable (UUID) -> Void)?
+    /// A known device just advertised, so it is awake and connectable right now.
+    public var onSighting: (@Sendable (UUID) -> Void)?
 
     /// Log to the console and to whoever is listening.
     func note(_ message: String) {
@@ -76,6 +78,13 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
     private var peripherals: [UUID: CBPeripheral] = [:]
     /// Throttles the advertisement flood the duplicate-reporting scan produces.
     private var throttle = AdvertisementThrottle()
+    /// Devices the app is listening for while it is on screen.
+    private var watched: Set<UUID> = []
+    /// When each watched device was last announced. One awake device advertises several
+    /// times a second, and a pass per advertisement would be a connection storm.
+    private var lastSighting: [UUID: Date] = [:]
+    /// Long enough for a pass to finish, short enough to catch the next puff.
+    static let sightingInterval: TimeInterval = 10
     /// One transport per peripheral, so a dropped link can fail the reads it left
     /// waiting. `CBPeripheralDelegate` never hears about disconnects - they arrive on
     /// the central - so this is the only path that can end a read that never answers.
@@ -149,6 +158,44 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
         finishScan(sessionID: scanSessionID, reason: "caller")
     }
 
+    /// Listen for these devices while the app is in front.
+    ///
+    /// A sleeping IQOS cannot be connected at all - the connect simply times out - so a
+    /// timer is the wrong instrument: the only moment a link is possible is while the
+    /// device advertises, which it does when it is picked up, puffed, or the power button
+    /// is pressed. Scanning is allowed in the foreground only, and this is where that
+    /// allowance is spent.
+    public func watch(identifiers: Set<UUID>) {
+        watched = identifiers
+        lastSighting = [:]
+        startWatchScan()
+    }
+
+    public func stopWatching() {
+        watched = []
+        lastSighting = [:]
+        // The pairing screen runs its own scan; leave that one alone.
+        guard scanSessionID == nil else { return }
+        centralManager.stopScan()
+    }
+
+    private func startWatchScan() {
+        guard !watched.isEmpty, scanSessionID == nil else { return }
+        centralManager.scanForPeripherals(
+            withServices: [CBUUID(string: IQOSProtocol.coreServiceUUID)],
+            options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]
+        )
+    }
+
+    private func announceSighting(_ identifier: UUID) {
+        let now = Date()
+        if let last = lastSighting[identifier], now.timeIntervalSince(last) < Self.sightingInterval {
+            return
+        }
+        lastSighting[identifier] = now
+        onSighting?(identifier)
+    }
+
     private func finishScan(sessionID: UUID?, reason: String) {
         guard let activeSessionID = scanSessionID, activeSessionID == sessionID else { return }
         scanTimeoutTask?.cancel()
@@ -157,6 +204,8 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
         scanContinuation?.finish()
         scanContinuation = nil
         scanSessionID = nil
+        // The pairing scan owns the radio while it runs; the watcher takes it back.
+        startWatchScan()
         note("Scan stopped (\(reason))")
     }
 
@@ -448,6 +497,10 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
 extension CoreBluetoothIQOSClient: CBCentralManagerDelegate {
     public func centralManagerDidUpdateState(_ central: CBCentralManager) {
         note("Central state: \(Self.centralStateName(central.state))")
+        // A scan does not survive the stack going away, and the device is only reachable
+        // while it advertises: without this the app went quiet for good after Bluetooth
+        // was toggled.
+        if central.state == .poweredOn { startWatchScan() }
     }
 
     public func centralManager(
@@ -460,7 +513,6 @@ extension CoreBluetoothIQOSClient: CBCentralManagerDelegate {
         guard (name ?? "").uppercased().contains("IQOS") else { return }
 
         peripherals[peripheral.identifier] = peripheral
-        note("Discovered \(Self.short(peripheral.identifier)): \(name ?? "no name"), rssi \(RSSI)")
         let device = IQOSDiscoveredDevice(
             id: peripheral.identifier,
             name: name,
@@ -468,18 +520,25 @@ extension CoreBluetoothIQOSClient: CBCentralManagerDelegate {
             rssi: RSSI.intValue
         )
 
-        // `CBCentralManagerScanOptionAllowDuplicatesKey` reports the same
-        // peripheral on every advertisement, roughly every 50-100 ms. Keep the
-        // stored list fresh, but only publish news: a new device, or an RSSI that
-        // moved after a settling delay. Forwarding every advertisement buries the
-        // log and makes the UI re-render dozens of times a second.
+        // Keep the stored list fresh from every advertisement, and react to one only when
+        // it is a device the app is waiting for: an awake IQOS is only connectable for as
+        // long as it keeps advertising.
         if let index = discoveredDevices.firstIndex(where: { $0.id == device.id }) {
             discoveredDevices[index] = device
         } else {
             discoveredDevices.append(device)
         }
+        if watched.contains(device.id) {
+            announceSighting(device.id)
+        }
 
+        // `CBCentralManagerScanOptionAllowDuplicatesKey` reports the same peripheral on
+        // every advertisement, roughly every 50-100 ms. Only publish news: a new device,
+        // or an RSSI that moved after a settling delay. Logging each one buried the 600
+        // lines the diagnostics export keeps, which is how a whole morning of evidence
+        // disappeared behind advertisements.
         guard throttle.shouldPublish(id: device.id, rssi: device.rssi, at: Date()) else { return }
+        note("Discovered \(Self.short(device.id)): \(name ?? "no name"), rssi \(device.rssi)")
         scanContinuation?.yield(device)
     }
 
@@ -491,11 +550,15 @@ extension CoreBluetoothIQOSClient: CBCentralManagerDelegate {
             note("Central connected: \(Self.short(identifier))")
             attempt.timeoutTask.cancel()
             attempt.continuation.resume()
-        } else {
-            // A connection this object did not ask for, e.g. one armed for the
-            // background. Nobody is awaiting it, so announce it instead.
-            note("Central connected (armed while the app was away): \(Self.short(identifier))")
+            // The pass that asked for this connect reads the device itself. Announcing
+            // it as a wake-up scheduled a second pass on top of the first, and that pass
+            // announced another: the app held a link and never stopped reading, which is
+            // what the device row showed as permanently busy.
+            return
         }
+        // A connection this object did not ask for: the pending connect iOS held for us
+        // while the app was suspended. Nobody is awaiting it, so announce it.
+        note("Central connected (armed while the app was away): \(Self.short(identifier))")
         onConnect?(identifier)
     }
 
