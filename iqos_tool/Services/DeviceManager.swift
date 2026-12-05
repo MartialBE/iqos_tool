@@ -57,6 +57,18 @@ final class DeviceManager: ObservableObject {
         static let unknown = DeviceStatus()
     }
 
+    /// What a pass is allowed to read.
+    ///
+    /// A wake-up from a pending connection gives the app seconds before iOS suspends it
+    /// again, while a full pass - counters, battery, brightness, gesture flags, serial,
+    /// firmware - spent 6 to 26 seconds on a device that answered only some of it. The
+    /// settings can wait for the app to be on screen; the counters cannot, because a
+    /// stick smoked while the link slept only shows up in the totals.
+    enum PassMode: Equatable {
+        case full
+        case counters
+    }
+
     typealias LogEntry = IQOSLogEntry
 
     /// One instance for the app: the background handler registered at launch and
@@ -74,9 +86,10 @@ final class DeviceManager: ObservableObject {
 
     private var liveDevices: [String: IQOSDevice] = [:]
     private var workChains: [String: Task<Void, Never>] = [:]
-    /// Set when a read is requested while one is already running, so it runs once
-    /// more afterwards instead of vanishing.
-    private var needsRefresh: Set<String> = []
+    /// Set when a pass is requested while one is already running, so it runs once more
+    /// afterwards instead of vanishing. A queued full pass outranks a counters one: the
+    /// device is awake once, and only the full pass reads the settings.
+    private var needsRefresh: [String: PassMode] = [:]
     /// Consecutive failures per device, used only to space out the scheduled poll.
     private var retry: [String: RetrySchedule] = [:]
     /// When the scheduled poll may try this device again.
@@ -260,17 +273,17 @@ final class DeviceManager: ObservableObject {
     /// busy is remembered instead of dropped: the wake-up read is the one that
     /// matters, and throwing it away because a slow read happened to be in flight is
     /// how an afternoon of sticks went unrecorded.
-    func refresh(_ id: String) {
+    func refresh(_ id: String, mode: PassMode = .full) {
         guard statuses[id]?.isBusy != true else {
-            needsRefresh.insert(id)
+            needsRefresh[id] = needsRefresh[id] == .full || mode == .full ? .full : .counters
             return
         }
         enqueueWork(for: id) { [weak self] in
-            await self?.performRefresh(id)
+            await self?.performRefresh(id, mode: mode)
         }
     }
 
-    private func performRefresh(_ id: String) async {
+    private func performRefresh(_ id: String, mode: PassMode = .full) async {
         guard let known = knownDevices.first(where: { $0.id == id }) else { return }
         let started = Date()
         updateStatus(id) { $0.isBusy = true; $0.lastError = nil }
@@ -299,6 +312,25 @@ final class DeviceManager: ObservableObject {
                 if let identifier = known.uuid, !client.isConnected(identifier) {
                     throw IQOSError.disconnected
                 }
+            }
+
+            // Everything below this is cosmetic and will be there on the next pass, but a
+            // background wake-up has no next pass until the device is awake again: read
+            // what cannot be recovered, then hand the link back before iOS suspends the
+            // app mid-command and leaves the device holding a peer that never returns.
+            if mode == .counters {
+                status.lastRead = Date()
+                status.isBusy = false
+                status.lastError = nil
+                statuses[id] = status
+                let elapsed = String(format: "%.1fs", Date().timeIntervalSince(started))
+                log(.info, "Wake-up read in \(elapsed)", deviceID: id)
+                registerSuccess(id)
+                if let index = knownDevices.firstIndex(where: { $0.id == id }) {
+                    knownDevices[index].lastSeen = Date()
+                }
+                await releaseLink(id)
+                return
             }
 
             if let battery = try? await device.readBatteryLevel() {
@@ -800,10 +832,12 @@ final class DeviceManager: ObservableObject {
         #if os(iOS)
         askForNotificationsIfNeeded()
         #endif
+        // The loop is what tells a pass the app is on screen; one started before it
+        // exists would read only the counters, the way a background wake-up does.
+        startRefreshLoop()
         drainAllPending()
         // The user is looking at the screen: try everything now, backoff included.
         refreshAll(force: true)
-        startRefreshLoop()
     }
 
     /// Read every known device on `autoRefreshInterval` while the app is in front.
@@ -874,7 +908,7 @@ final class DeviceManager: ObservableObject {
     func backgroundPass() async {
         log(.info, "Background pass started", deviceID: nil)
         for device in knownDevices where device.isAutoRefreshEnabled {
-            await performRefresh(device.id)
+            await performRefresh(device.id, mode: .counters)
         }
         armPendingConnections()
         log(.info, "Background pass finished", deviceID: nil)
@@ -995,13 +1029,18 @@ final class DeviceManager: ObservableObject {
     /// is only awake for seconds: read the device now, before it is suspended again.
     private func handleConnect(_ identifier: UUID) {
         let id = identifier.uuidString
-        guard knownDevices.contains(where: { $0.id == id }) else { return }
+        guard knownDevices.contains(where: { $0.id == id }) else {
+            // Nothing will ever read this link, and a link nobody closes is what leaves
+            // the device believing its one connection slot is taken.
+            client.disconnect(identifier)
+            return
+        }
         log(.info, "Connected\(liveDevices[id] == nil ? " in the background" : "")", deviceID: id)
         updateStatus(id) { $0.isReachable = true; $0.lastError = nil }
         // Deliberately no re-arm here. The read this schedules closes the link when it
         // is done and arms then, and arming now would cancel the connection the
         // wake-up was for.
-        refresh(id)
+        refresh(id, mode: isBackground ? .counters : .full)
     }
 
     private func handleDisconnect(_ identifier: UUID, reason: String?, wasIntentional: Bool) {
@@ -1022,16 +1061,20 @@ final class DeviceManager: ObservableObject {
         rearmIfBackgrounded(identifier)
     }
 
+    /// Whether the app is away from the screen.
+    ///
+    /// `scenePhase` is not visible here, so the refresh loop decides it: it is cancelled
+    /// on the way to the background and restarted on the way back.
+    private var isBackground: Bool { refreshLoop == nil }
+
     /// Hand a device back to the system as a pending connect, but only while the app
     /// is in the background. In the foreground the refresh loop is the better poll,
     /// and an armed attempt would make every read adopt a connect it never issued.
     private func rearmIfBackgrounded(_ identifier: UUID) {
-        // `scenePhase` is not visible here, so the same signal the background pass
-        // uses decides it: a live refresh loop means the app is on screen.
         guard LinkPolicy.shouldArmAfterPass(
             backgroundRefreshEnabled: settings.backgroundRefreshEnabled,
             autoRefreshEnabled: knownDevices.first(where: { $0.id == identifier.uuidString })?.isAutoRefreshEnabled == true,
-            isBackground: refreshLoop == nil
+            isBackground: isBackground
         ) else { return }
         client.armPendingConnection(identifier: identifier, localName: nil)
     }
@@ -1060,8 +1103,8 @@ final class DeviceManager: ObservableObject {
                 self.workChains[id] = nil
             }
             // A read requested while this one ran: run it now that the chain is empty.
-            if self.needsRefresh.remove(id) != nil {
-                self.refresh(id)
+            if let queued = self.needsRefresh.removeValue(forKey: id) {
+                self.refresh(id, mode: queued)
             }
         }
     }

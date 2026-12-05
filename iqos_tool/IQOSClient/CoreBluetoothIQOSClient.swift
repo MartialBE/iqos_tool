@@ -216,23 +216,31 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
         }
 
         peripherals[identifier] = peripheral
-        // A live or in-flight link is cancelled rather than kept: arming means "hand
-        // this device back to the system and wake us when it appears", and an idle
-        // link left behind is what the device answers with a supervision timeout.
-        if peripheral.state != .disconnected {
+        // Arming means "give this device back to the system and wake us when it
+        // appears", and only an *established* link has to be given back: an idle one
+        // left open is what the device answers with a supervision timeout.
+        switch peripheral.state {
+        case .connected:
             note("Handing \(Self.short(identifier)) back before arming: an idle link is what times the device out")
             // A connect issued now is dropped while the link tears down, so the re-arm
             // rides the disconnect callback instead.
             armAfterDisconnect.insert(identifier)
             disconnect(identifier)
-            return true
-        }
-        // Idempotent on purpose: this runs on every background entry and after every
-        // disconnect, and a connect attempt that is already pending must be left
-        // alone rather than cancelled and re-issued.
-        centralManager.connect(peripheral, options: nil)
-        if armed.insert(identifier).inserted {
-            note("Armed pending connect: \(Self.short(identifier)) (\(localName ?? "-"))")
+        case .connecting:
+            // An attempt is already in flight - this one, or a pass reading the device
+            // right now. Cancelling it to re-arm starts the hand-back over, and the
+            // disconnect that follows arms again: the two callbacks feed each other and
+            // put 250 connect/cancel pairs into ten seconds of the diagnostics, which
+            // is what leaves the device refusing connections until it is restarted.
+            note("Not re-arming \(Self.short(identifier)): a connect is already in flight")
+        case .disconnecting:
+            // The cancel landed already; the callback re-arms when it arrives.
+            armAfterDisconnect.insert(identifier)
+        default:
+            centralManager.connect(peripheral, options: nil)
+            if armed.insert(identifier).inserted {
+                note("Armed pending connect: \(Self.short(identifier)) (\(localName ?? "-"))")
+            }
         }
         return true
     }
@@ -256,6 +264,9 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
 
         intentional.insert(identifier)
         armed.remove(identifier)
+        // A cancel that is already landing needs nothing more: cancelling twice only
+        // produces another callback for a link that is going away anyway.
+        guard peripheral.state != .disconnecting else { return }
         centralManager.cancelPeripheralConnection(peripheral)
         note("Disconnecting \(Self.short(identifier)) on purpose, was \(Self.stateName(peripheral.state))")
     }
@@ -474,6 +485,8 @@ extension CoreBluetoothIQOSClient: CBCentralManagerDelegate {
 
     public func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         let identifier = peripheral.identifier
+        // The attempt is no longer pending, whichever path set it up.
+        armed.remove(identifier)
         if let attempt = connects.removeValue(forKey: identifier) {
             note("Central connected: \(Self.short(identifier))")
             attempt.timeoutTask.cancel()
@@ -610,6 +623,9 @@ public final class CoreBluetoothIQOSTransport: NSObject, IQOSTransport, @uncheck
     private var readContinuations: [CBUUID: CheckedContinuation<[UInt8], Error>] = [:]
     private var pendingReply: PendingReply?
     private var writeContinuation: CheckedContinuation<Void, Error>?
+    /// Notifications are fragments: a block reply is longer than the ATT payload and
+    /// the device splits it, so the pieces are joined here before anything parses.
+    private var fragments = IQOSFragmentBuffer()
 
     /// A command awaiting the notification carrying its register reply.
     ///
@@ -762,6 +778,9 @@ public final class CoreBluetoothIQOSTransport: NSObject, IQOSTransport, @uncheck
                 self.writeContinuation = nil
                 self.writeTimeoutTask = nil
             }
+            // A new command starts a new reply. Anything still buffered belongs to the
+            // request that timed out, and appending to it would corrupt this one.
+            self.fragments.reset()
             peripheral.writeValue(Data(command), for: characteristic, type: .withResponse)
         }
     }
@@ -826,6 +845,7 @@ public final class CoreBluetoothIQOSTransport: NSObject, IQOSTransport, @uncheck
         }
         let reads = readContinuations
         readContinuations.removeAll()
+        fragments.reset()
         for (_, continuation) in reads {
             continuation.resume(throwing: error)
         }
@@ -922,14 +942,21 @@ extension CoreBluetoothIQOSTransport: CBPeripheralDelegate {
     ///
     /// The SCP channel also carries asynchronous status frames, so a reply only
     /// completes a request when its echoed register matches; every other frame is
-    /// dropped without disturbing the pending request.
+    /// dropped without disturbing the pending request. A notification is not
+    /// necessarily a whole frame: see [`IQOSFragmentBuffer`](IQOSFragmentBuffer).
     private func handleNotification(_ raw: [UInt8]) {
-        guard let frame = IQOSFrame(raw: raw) else {
-            // Say what was outstanding: this frame is the only place a reply we could
-            // not read shows up, and without the register it waits for, the hex cannot
-            // be matched against anything.
+        let frame: IQOSFrame
+        switch fragments.accept(raw) {
+        case let .frame(complete):
+            frame = complete
+        case .waiting:
+            return
+        case let .undecodable(buffered):
+            // Say what was outstanding: this is the only place a reply we could not
+            // read shows up, and without the register it waits for, the hex cannot be
+            // matched against anything.
             let waiting = pendingReply.map { Self.hex($0.register) } ?? "-"
-            note("Dropped undecodable frame (waiting for \(waiting)): \(Self.hex(raw))")
+            note("Dropped undecodable frame (waiting for \(waiting)): \(Self.hex(buffered))")
             return
         }
         guard let pending = pendingReply else {

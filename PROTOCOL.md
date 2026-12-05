@@ -54,6 +54,39 @@ Device → host uses the same shape:
 > device sends, and because a rejected frame looks like "no answer yet", the
 > failure surfaces as a timeout on every register instead of as a decode error.
 
+### Fragmented replies
+
+A notification is not a frame. When a reply does not fit one ATT payload the device
+splits it, and every notification then begins with a marker byte that is **not** part
+of the frame and is not covered by the CRC:
+
+| marker | meaning |
+|--------|---------|
+| `0x00` | this notification ends the frame |
+| `0x01` | more notifications follow |
+
+A frame is therefore the marker-stripped bytes of consecutive notifications joined
+together, and its CRC covers `byte 2 … the last frame byte` of that join. At the
+default ATT MTU the payload is 20 bytes and the 29-byte counter block arrives as
+20 + 10:
+
+```
+01 08 8e 21 00 17 00 00 00 17 09 26 3a 00 b4 2e 01 00 12 00
+00 00 00 00 00 00 00 00 00 6f
+```
+
+Joined: `00 08 8e 21` + 24 payload bytes + `6f` — and `crc8(8e 21 …)` really is
+`6f`. Validating either notification on its own rejects both: the first fails
+`byte[0] == 0x00`, the second fails the checksum. Because a rejected reply looks
+exactly like "no answer yet", the failure surfaces as a timeout on the block read
+while every short reply keeps working.
+
+The split is also not a property of the device: the same firmware answered one
+device's block in a single notification and the other's in two, so a client has to
+handle both. Reassemble until the marker is `0x00`, cap the burst (a device that
+never ends one must not swallow the link), and discard whatever is buffered when a
+new command is written.
+
 ### Reply classes (byte 2, `type = (byte2 & 0x3C) >> 2`)
 
 | type | name | shape |
@@ -160,6 +193,9 @@ Two traps:
 - The counters are **lifetime totals only**. There is no per-day history on the
   device. Daily usage has to be derived by logging the totals over time and
   differencing them.
+- **The block is longer than one notification.** At the default MTU the `0x86` reply
+  arrives in two pieces, and a client that parses notifications instead of
+  reassembling them reports every counters read as a timeout.
 
 ## Settings: write, then read back
 
@@ -263,6 +299,9 @@ sequences on `0xC0` work.
   turn it into an `.unsupported` error naming the register.
 - **Never trust a write.** Read back (see above).
 - The counters block is 24 payload bytes; allow a longer timeout than scalars.
+- **A notification is a fragment, not a frame.** Reassemble until the marker byte is
+  `0x00` before parsing; see *Fragmented replies* above. The block read is the one
+  that needs it.
 
 ## Scope
 

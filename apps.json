@@ -15,6 +15,14 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.5.3",
+          "buildVersion": "30",
+          "date": "2026-12-05",
+          "localizedDescription": "Background recording works again, and the device stops needing a restart. The counter block is 29 bytes, which does not fit one Bluetooth notification, so the device sends it as two: reading each piece as a frame rejected every counters reply, which is why sticks smoked while the app was closed were never counted. The pieces are joined now. Two callbacks were also arming a connection the moment the other had cancelled it, which in ten seconds of the last diagnostics opened and tore down a link 200 times and left the device refusing connections until it was power-cycled; arming now leaves an attempt in flight alone. A background wake-up reads only the counters, the model, and the lock state before handing the link back, instead of spending twenty seconds on settings nobody is waiting for.",
+          "size": 3230291,
+          "minOSVersion": "26.4"
+        },
+        {
           "version": "2.5.2",
           "buildVersion": "29",
           "date": "2026-12-05",
