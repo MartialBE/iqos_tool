@@ -7,7 +7,7 @@
 [![Swift](https://img.shields.io/badge/Swift-5-orange?style=for-the-badge&logo=swift&logoColor=white)](https://www.swift.org/)
 [![Platform](https://img.shields.io/badge/Platform-iOS-black?style=for-the-badge&logo=apple&logoColor=white)](https://developer.apple.com/ios/)
 [![Bluetooth](https://img.shields.io/badge/Bluetooth-CoreBluetooth-0082FC?style=for-the-badge&logo=bluetooth&logoColor=white)](https://developer.apple.com/documentation/corebluetooth)
-[![SideStore](https://img.shields.io/badge/SideStore-Source-7B2CBF?style=for-the-badge&logo=ios&logoColor=white)](https://raw.githubusercontent.com/jonas7414/iqos_tool_ios_app/main/apps.json)
+[![SideStore](https://img.shields.io/badge/SideStore-Source-7B2CBF?style=for-the-badge&logo=ios&logoColor=white)](https://raw.githubusercontent.com/MartialBE/iqos_tool/main/apps.json)
 
 </div>
 
@@ -54,13 +54,13 @@ IQ Tool 是一款 iOS 工具 App，僅供教育與研究用途。它可以透過
 在 SideStore 加入以下 source URL：
 
 ```text
-https://raw.githubusercontent.com/jonas7414/iqos_tool_ios_app/main/apps.json
+https://raw.githubusercontent.com/MartialBE/iqos_tool/main/apps.json
 ```
 
 目前 release 版 IPA 指向：
 
 ```text
-https://github.com/jonas7414/iqos_tool_ios_app/releases/download/v1.0.4/iqos_tool-v1.0.4.ipa
+https://github.com/MartialBE/iqos_tool/releases/download/v1.0.4/iqos_tool-v1.0.4.ipa
 ```
 
 SideStore 會下載 unsigned IPA，並使用你設定的 Apple ID 重新簽名後安裝。

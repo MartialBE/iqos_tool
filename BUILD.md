@@ -12,8 +12,8 @@ toolchain.
 | Version source | `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` in `iqos_tool.xcodeproj/project.pbxproj` |
 
 ```bash
-git clone https://github.com/jonas7414/iqos_tool_ios_app.git
-cd iqos_tool_ios_app
+git clone https://github.com/MartialBE/iqos_tool.git
+cd iqos_tool
 xcodebuild -version        # confirm an iOS SDK >= 26.4 is selected
 ```
 

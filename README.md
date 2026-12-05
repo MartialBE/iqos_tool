@@ -7,7 +7,7 @@ English | [繁體中文](README.zh-Hant.md)
 [![Swift](https://img.shields.io/badge/Swift-5-orange?style=for-the-badge&logo=swift&logoColor=white)](https://www.swift.org/)
 [![Platform](https://img.shields.io/badge/Platform-iOS-black?style=for-the-badge&logo=apple&logoColor=white)](https://developer.apple.com/ios/)
 [![Bluetooth](https://img.shields.io/badge/Bluetooth-CoreBluetooth-0082FC?style=for-the-badge&logo=bluetooth&logoColor=white)](https://developer.apple.com/documentation/corebluetooth)
-[![SideStore](https://img.shields.io/badge/SideStore-Source-7B2CBF?style=for-the-badge&logo=ios&logoColor=white)](https://raw.githubusercontent.com/jonas7414/iqos_tool_ios_app/main/apps.json)
+[![SideStore](https://img.shields.io/badge/SideStore-Source-7B2CBF?style=for-the-badge&logo=ios&logoColor=white)](https://raw.githubusercontent.com/MartialBE/iqos_tool/main/apps.json)
 
 </div>
 
@@ -54,13 +54,13 @@ This app is inspired by and derived from the device-control research in [`haunte
 Add this source URL in SideStore:
 
 ```text
-https://raw.githubusercontent.com/jonas7414/iqos_tool_ios_app/main/apps.json
+https://raw.githubusercontent.com/MartialBE/iqos_tool/main/apps.json
 ```
 
 The current release points to:
 
 ```text
-https://github.com/jonas7414/iqos_tool_ios_app/releases/download/v1.0.4/iqos_tool-v1.0.4.ipa
+https://github.com/MartialBE/iqos_tool/releases/download/v1.0.4/iqos_tool-v1.0.4.ipa
 ```
 
 SideStore will download the unsigned IPA and sign it with your configured Apple ID.
