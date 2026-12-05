@@ -15,6 +15,14 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.5.1",
+          "buildVersion": "28",
+          "date": "2026-12-05",
+          "localizedDescription": "The health lock on the Lock Screen and in the Dynamic Island is drawn like the rest of the app: the lock's orange as a rounded badge, the countdown as a rounded monospaced figure, and each device under the colour it has in the device list and the charts. The extension also gained a Simplified Chinese catalog, which it never had.",
+          "size": 3210723,
+          "minOSVersion": "26.4"
+        },
+        {
           "version": "2.5.0",
           "buildVersion": "27",
           "date": "2026-12-05",
@@ -205,6 +213,13 @@
     }
   ],
   "news": [
+    {
+      "title": "IQ Tool 2.5.1",
+      "identifier": "iq-tool-2.5.1",
+      "caption": "The Dynamic Island lock now looks like the app: a tinted badge, a rounded countdown, and each device in its own colour.",
+      "date": "2026-12-05",
+      "tintColor": "0A84FF"
+    },
     {
       "title": "IQ Tool 2.5.0",
       "identifier": "iq-tool-2.5.0",
