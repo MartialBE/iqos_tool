@@ -467,7 +467,9 @@ final class DeviceManager: ObservableObject {
                     deviceID: state.deviceID,
                     deviceName: knownDevices.first { $0.id == state.deviceID }?.displayName
                         ?? String(state.deviceID.prefix(8)),
-                    deadline: state.unlocksAt
+                    deadline: state.unlocksAt,
+                    // The same index `DevicesView` and the charts colour by.
+                    colorIndex: knownDevices.firstIndex { $0.id == state.deviceID } ?? 0
                 )
             }
         HealthLockActivities.sync(locks)

@@ -23,6 +23,9 @@ struct HealthLockAttributes: ActivityAttributes {
         var deviceID: String
         var deviceName: String
         var deadline: Date
+        /// The device's position in the app's list, which is what picks its colour. Carried in
+        /// the payload because the extension has no list of its own to count.
+        var colorIndex: Int = 0
 
         var id: String { deviceID }
     }

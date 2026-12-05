@@ -464,8 +464,8 @@ struct StatusPill: View {
 extension Color {
     /// Stable colour per device, in the order devices appear.
     static func seriesColor(_ index: Int) -> Color {
-        let palette: [Color] = [.orange, .teal, .purple, .green, .blue, .pink]
-        return palette[abs(index) % palette.count]
+        // One palette, defined in `Shared/` so the lock island cannot disagree with the chart.
+        DevicePalette.color(at: index)
     }
 
     /// Tint per metric so the charts stay recognisable across screens.
