@@ -15,6 +15,14 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.5.2",
+          "buildVersion": "29",
+          "date": "2026-12-05",
+          "localizedDescription": "The app now closes the Bluetooth link instead of holding it. Leaving one open is what the device answered with a connection timeout once iOS stopped servicing it, and a device that timed out that way could stay unreachable for tens of minutes and needed its power button held to recover. Every read now ends by handing the device back and re-arming the background wake-up, a link nobody is waiting on is no longer left pending, and the few minutes the device spends rebuilding its link after a lock write are treated as expected rather than retried every minute. The log was rewritten to read like a sentence: peripheral states by name instead of a number, short device ids, elapsed times, and a diagnostics export that says whether a link is open, when the lock was last written, and what the retry schedule is doing.",
+          "size": 3228481,
+          "minOSVersion": "26.4"
+        },
+        {
           "version": "2.5.1",
           "buildVersion": "28",
           "date": "2026-12-05",
