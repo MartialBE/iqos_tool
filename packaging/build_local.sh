@@ -55,12 +55,36 @@ mkdir -p "$DIST"
 
 # The app ships unsigned for SideStore; an .ipk needs at least an ad-hoc
 # signature or iOS refuses to launch it. Sign a copy so the .ipa stays clean.
+#
+# Inside out: an app that carries an extension is only validly signed when the
+# extension under PlugIns/ was signed first. Signing the container alone leaves
+# the .appex with no signature of its own, and iOS then refuses the whole app.
 echo "== signing a copy ad-hoc (keeps the App Group entitlement)"
 SIGNED=$(mktemp -d)/iqos_tool.app
 cp -R "$APP" "$SIGNED"
-codesign --force --sign - --timestamp=none \
-    --entitlements iqos_tool/iqos_tool.entitlements \
-    --generate-entitlement-der "$SIGNED" 2>/dev/null
+
+sign_nested() {
+    local target=$1 entitlements=${2:-}
+    if [ -n "$entitlements" ] && [ -f "$entitlements" ]; then
+        codesign --force --sign - --timestamp=none \
+            --entitlements "$entitlements" \
+            --generate-entitlement-der "$target" 2>/dev/null
+    else
+        codesign --force --sign - --timestamp=none "$target" 2>/dev/null
+    fi
+}
+
+for appex in "$SIGNED"/PlugIns/*.appex; do
+    [ -d "$appex" ] || continue
+    # One directory per target, so the entitlements sit next to the sources.
+    name=$(basename "$appex" .appex)
+    echo "   signing $(basename "$appex")"
+    sign_nested "$appex" "$name/$name.entitlements"
+done
+
+sign_nested "$SIGNED" iqos_tool/iqos_tool.entitlements
+codesign --verify --deep --strict "$SIGNED" 2>/dev/null \
+    || echo "warning: the signed copy did not verify" >&2
 
 echo "== packaging .ipa"
 IPA="$DIST/iqos_tool-$VERSION.ipa"

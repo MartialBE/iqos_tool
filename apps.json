@@ -15,6 +15,14 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.5.0",
+          "buildVersion": "27",
+          "date": "2026-12-05",
+          "localizedDescription": "Everything since 2.4.0 in one build. The health lock now shows as a countdown on the Lock Screen and in the Dynamic Island, and keeps counting while the app is closed. Settings takes a typed lock length instead of a stepper that needed a hundred taps, the log opens as a page of its own, and an export says it is working instead of opening a blank share sheet. Motion is springs rather than fixed durations, with a tap of haptics where the app commits something. The long explanatory footers are gone, and two hints that had never been translated now are.",
+          "size": 3191981,
+          "minOSVersion": "26.4"
+        },
+        {
           "version": "2.4.0",
           "buildVersion": "26",
           "date": "2026-12-05",
@@ -197,6 +205,13 @@
     }
   ],
   "news": [
+    {
+      "title": "IQ Tool 2.5.0",
+      "identifier": "iq-tool-2.5.0",
+      "caption": "The health lock lives in the Dynamic Island, settings are typed rather than tapped, and the app moves the way a phone should.",
+      "date": "2026-12-05",
+      "tintColor": "0A84FF"
+    },
     {
       "title": "IQ Tool 2.2.1",
       "identifier": "iq-tool-2.2.1",
