@@ -148,10 +148,12 @@
 				DDA9E68D2FB1A1600062C308 /* Sources */,
 				DDA9E68E2FB1A1600062C308 /* Frameworks */,
 				DDA9E68F2FB1A1600062C308 /* Resources */,
+				AA0000072FB2000000000007 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				AA00000A2FB200000000000A /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				AA0000032FB2000000000101 /* Shared */,

@@ -117,6 +117,12 @@ struct IQOSStatsWidgetView: View {
     }
 }
 
+/// Compiled, but not in the bundle.
+///
+/// Nothing writes `WidgetBridge`'s snapshot - `WidgetBridge.write` has no caller in the app -
+/// and the App Group is not available in a sideloaded build either, so this widget could only
+/// ever draw `WidgetSnapshot.placeholder`: a confident zero. It comes back the moment
+/// something writes the snapshot and the extension is signed with the group.
 struct IQOSStatsWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: WidgetBridge.usageWidgetKind, provider: IQOSStatsProvider()) { entry in
@@ -132,6 +138,6 @@ struct IQOSStatsWidget: Widget {
 @main
 struct IQOSWidgetBundle: WidgetBundle {
     var body: some Widget {
-        IQOSStatsWidget()
+        HealthLockLiveActivity()
     }
 }

@@ -49,6 +49,8 @@
 		<string>bluetooth-central</string>
 		<string>fetch</string>
 	</array>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>iqos-tool.iqos-tool.refresh</string>

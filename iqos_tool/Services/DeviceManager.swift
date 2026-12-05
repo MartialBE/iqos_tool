@@ -213,6 +213,7 @@ final class DeviceManager: ObservableObject {
         statuses[id] = nil
         pendingActions = pendingStore.removeAll(for: id)
         healthLockStore.remove(deviceID: id)
+        endHealthLockActivityIfUnlocked()
         knownDevices = deviceStore.remove(id: id)
         if settings.statisticsDeviceIDs.contains(id) {
             settings.statisticsDeviceIDs.removeAll { $0 == id }
@@ -448,6 +449,36 @@ final class DeviceManager: ObservableObject {
         updateStatus(id) { $0.healthLockDeadline = nil; $0.isLocked = false }
         #if os(iOS)
         HealthLockNotifier.cancel(deviceID: id)
+        endHealthLockActivityIfUnlocked()
+        #endif
+    }
+
+    /// Redraw the island from what the store holds.
+    ///
+    /// Called after every change to a lock, never on a timer: the countdown itself is the
+    /// system's, and the activity only needs the deadlines. An empty store draws nothing and
+    /// ends nothing - see `HealthLockActivities.sync` for why that distinction is load-bearing.
+    private func syncHealthLockActivity() {
+        #if os(iOS)
+        let locks = healthLockStore.all()
+            .filter { !$0.isExpired }
+            .map { state in
+                HealthLockAttributes.Lock(
+                    deviceID: state.deviceID,
+                    deviceName: knownDevices.first { $0.id == state.deviceID }?.displayName
+                        ?? String(state.deviceID.prefix(8)),
+                    deadline: state.unlocksAt
+                )
+            }
+        HealthLockActivities.sync(locks)
+        #endif
+    }
+
+    /// The island goes when the last lock does, not when a read happens to see none.
+    private func endHealthLockActivityIfUnlocked() {
+        #if os(iOS)
+        guard !healthLockStore.all().contains(where: { !$0.isExpired }) else { return }
+        HealthLockActivities.end()
         #endif
     }
 
@@ -547,6 +578,7 @@ final class DeviceManager: ObservableObject {
             )
         )
         updateStatus(known.id) { $0.healthLockDeadline = deadline }
+        syncHealthLockActivity()
         log(.info, "Health lock until \(deadline.formatted(date: .omitted, time: .shortened))", deviceID: known.id)
         #if os(iOS)
         Task { [weak self] in
@@ -673,6 +705,8 @@ final class DeviceManager: ObservableObject {
     func enterForeground() {
         // A lock armed before the app was killed is still on screen when it comes back.
         refreshStatusCache()
+        // And so is its island, which the system may have dropped while the app was gone.
+        syncHealthLockActivity()
         #if os(iOS)
         askForNotificationsIfNeeded()
         #endif
