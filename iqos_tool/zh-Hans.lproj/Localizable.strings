@@ -8,11 +8,13 @@
 "%.2f packs" = "%.2f 包";
 "%@ a day" = "每天 %@";
 "%@ is locked until %@. The app will tell you when to pick it up." = "%@ 已锁定至 %@。到时间会提醒你拿起设备解锁。";
+"%@ is unlocked. It will heat again." = "%@ 已解锁，可以正常使用了。";
 "%@ · %d sticks" = "%@ · %d 支";
 "%@ – %@" = "%@ – %@";
 "%@, %d sticks" = "%@，%d 支";
 "%@, no usage" = "%@，无使用";
 "%d days" = "%d 天";
+"%d released early" = "提前解锁 %d 次";
 "%d sticks" = "%d 支";
 "%d sticks recorded" = "记录 %d 支";
 "%lld days with records" = "共 %lld 天有记录";
@@ -143,6 +145,7 @@
 "Done" = "完成";
 "Drag across the chart to read a bar." = "在图表上拖动可读取某根柱子。";
 "Each cell is that day's sticks" = "格子里是当天的支数";
+"Early unlocks" = "提前解锁";
 "Eco" = "节能";
 "Eco battery mode" = "Eco 电池模式";
 "Enable gesture control on supported devices" = "在支持的设备上启用体感控制";
@@ -172,6 +175,7 @@
 "Health lock expired; unlocked" = "Health lock expired; unlocked";
 "Health lock finished" = "健康锁已结束";
 "Health lock on" = "健康锁已开启";
+"Health lock released" = "健康锁已解除";
 "Heating" = "加热";
 "Heating Start" = "开始加热";
 "Heating Time" = "加热时长";
@@ -501,6 +505,7 @@
 "puffs" = "口";
 "read log entry time" = "讀取時間";
 "reads" = "次读取";
+"released before the deadline" = "在截止前解除";
 "roughly" = "大約";
 "signal unknown" = "信号未知";
 "smoking hours" = "抽烟小时";

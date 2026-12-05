@@ -15,6 +15,14 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.5.5",
+          "buildVersion": "32",
+          "date": "2026-12-05",
+          "localizedDescription": "The health lock says what it is doing. The device row read the lock flag only from a write the app had just made, and the end of a read pass wrote its own snapshot back over the status, so a lock applied on an earlier launch reported as unlocked for as long as it was in force; a pass now reads register C0/0x10 and merges its result into the live row instead of replacing it. Releasing one device no longer leaves the Lock Screen countdown running for it: the island carries every lock at once, and it is now redrawn with what is left, or ended when nothing is. Releasing a lock early is recorded against the device, and both the statistics and the report count it - the health lock is the only thing in the app that stops a device heating, so how often it is overridden is the number that says whether the lock suits the user. And an unlock now has its own notification: the deadline reminder can only say the window is over, since an asleep device cannot be told anything, so the message that the device will heat again is sent by the first pass that actually reaches it.",
+          "size": 3250520,
+          "minOSVersion": "26.4"
+        },
+        {
           "version": "2.5.4",
           "buildVersion": "31",
           "date": "2026-12-05",

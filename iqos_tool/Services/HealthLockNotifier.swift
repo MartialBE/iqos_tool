@@ -145,6 +145,44 @@ enum HealthLockNotifier {
         }
     }
 
+    /// The confirmation that the device really is unlocked.
+    ///
+    /// The deadline reminder can only say the window is over: by the time it fires the app
+    /// may have been suspended for an hour, and an IQOS that is asleep cannot be told
+    /// anything. This one is sent by the first pass that actually reaches the device, so it
+    /// is the message that says the device will heat again.
+    static func announceUnlocked(deviceID: String, deviceName: String) async {
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        guard settings.authorizationStatus == .authorized
+            || settings.authorizationStatus == .provisional
+            || settings.authorizationStatus == .ephemeral else {
+            print("[IQOS] Unlock confirmation skipped: authorization \(settings.authorizationStatus.rawValue)")
+            return
+        }
+
+        let content = UNMutableNotificationContent()
+        content.title = String(localized: "Health lock released")
+        content.body = String(localized: "\(deviceName) is unlocked. It will heat again.")
+        content.sound = .default
+
+        let request = UNNotificationRequest(
+            identifier: unlockedIdentifier(deviceID),
+            content: content,
+            trigger: nil
+        )
+        do {
+            try await center.add(request)
+        } catch {
+            print("[IQOS] Unlock confirmation not delivered: \(error.localizedDescription)")
+        }
+    }
+
+    /// Its own identifier, so it neither replaces nor is replaced by the deadline reminder.
+    private static func unlockedIdentifier(_ deviceID: String) -> String {
+        "healthlock.\(deviceID).unlocked"
+    }
+
     /// Whether a deadline reminder is armed right now.
     static func hasScheduledReminder(deviceID: String) async -> Bool {
         let requests = await UNUserNotificationCenter.current().pendingNotificationRequests()

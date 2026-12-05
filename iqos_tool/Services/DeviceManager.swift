@@ -357,6 +357,15 @@ final class DeviceManager: ObservableObject {
                 } else {
                     status.serialNumber = await device.connectedDevice.deviceInfo.serialNumber
                 }
+
+                // The device is the authority on its own lock, and nothing was asking it.
+                // Without this the row only ever learned the lock state from a write the
+                // app had just made, so a health lock applied on a previous launch read as
+                // "unlocked" for as long as the flag was in force.
+                if known.model.supports(.deviceLock),
+                   let locked = try? await device.readLockState() {
+                    updateStatus(id) { $0.isLocked = locked }
+                }
             }
 
             // Queued writes go first: applying the lock flag ends the link, so anything
@@ -366,15 +375,28 @@ final class DeviceManager: ObservableObject {
             await drainPendingActions(for: known, device: device)
             await enforceHealthLock(for: known, device: device)
 
-            status.lastRead = Date()
-            status.isBusy = false
-            status.lastError = nil
-            if let lock = healthLockStore.state(for: id), !lock.isExpired {
-                status.healthLockDeadline = lock.unlocksAt
-            } else {
-                status.healthLockDeadline = nil
+            // Merge into the live status rather than writing this snapshot back over it.
+            // The snapshot was taken before the connection, and the lock this pass applied,
+            // the queued action it delivered and the lock flag it just read all updated the
+            // published value meanwhile - writing the snapshot back silently undid them,
+            // which is why the device row never showed itself as locked.
+            updateStatus(id) { live in
+                live.battery = status.battery
+                live.brightnessPercent = status.brightnessPercent
+                live.autoStart = status.autoStart
+                live.flexPuff = status.flexPuff
+                live.serialNumber = status.serialNumber
+                live.internalSerial = status.internalSerial
+                live.productNumber = status.productNumber
+                live.firmware = status.firmware
+                live.temperature = status.temperature
+                live.isReachable = true
+                live.lastRead = Date()
+                live.isBusy = false
+                live.lastError = nil
+                live.healthLockDeadline = healthLockStore.state(for: id)
+                    .flatMap { $0.isExpired ? nil : $0.unlocksAt }
             }
-            statuses[id] = status
             let elapsed = String(format: "%.1fs", Date().timeIntervalSince(started))
             if mode == .counters {
                 log(.info, "Wake-up read in \(elapsed)", deviceID: id)
@@ -517,11 +539,33 @@ final class DeviceManager: ObservableObject {
 
     /// Release the lock by hand, and with it the reminder about it.
     func releaseHealthLock(for id: String) {
+        let state = healthLockStore.state(for: id)
         healthLockStore.remove(deviceID: id)
-        updateStatus(id) { $0.healthLockDeadline = nil; $0.isLocked = false }
+        if let state, !state.isExpired {
+            let releasedEarlyBy = state.unlocksAt.timeIntervalSinceNow
+            if let known = knownDevices.first(where: { $0.id == id }) {
+                ledger.recordEarlyUnlock(
+                    id: id,
+                    name: known.displayName,
+                    model: known.model,
+                    releasedEarlyBy: releasedEarlyBy
+                )
+                UsageStore.save(ledger)
+            }
+            log(.info, "Lock released \(Int(releasedEarlyBy / 60))m early", deviceID: id)
+        }
+        // The device keeps whatever flag it holds: the caller writes the unlock, and until
+        // that read comes back the row must not claim the device is open.
+        updateStatus(id) { $0.healthLockDeadline = nil }
         #if os(iOS)
         HealthLockNotifier.cancel(deviceID: id)
-        endHealthLockActivityIfUnlocked()
+        // One activity carries every lock, so a release redraws it with what is left - and
+        // when nothing is left it has to be ended here: `sync` deliberately never ends one.
+        if healthLockStore.all().contains(where: { !$0.isExpired }) {
+            syncHealthLockActivity()
+        } else {
+            HealthLockActivities.end()
+        }
         #endif
     }
 
@@ -730,10 +774,20 @@ final class DeviceManager: ObservableObject {
                 try await device.unlock()
                 wrote = true
                 healthLockStore.remove(deviceID: known.id)
-                // Deliberately not cancelling the notification here: this is the
+                // Deliberately not cancelling the deadline reminder here: this is the
                 // deadline, so it is the one that has to be delivered.
                 updateStatus(known.id) { $0.healthLockDeadline = nil; $0.isLocked = false }
                 log(.success, "Health lock expired; unlocked", deviceID: known.id)
+                #if os(iOS)
+                // The reminder said when the lock lifts; this says it has. The device is
+                // only unlocked by a pass that reaches it, which can be hours later.
+                Task {
+                    await HealthLockNotifier.announceUnlocked(
+                        deviceID: known.id,
+                        deviceName: known.displayName
+                    )
+                }
+                #endif
             } else if !state.isApplied {
                 try await device.lock()
                 wrote = true
@@ -1178,7 +1232,14 @@ final class DeviceManager: ObservableObject {
     private func refreshStatusCache() {
         for device in knownDevices {
             var status = statuses[device.id] ?? .unknown
-            status.healthLockDeadline = healthLockStore.state(for: device.id)?.unlocksAt
+            if let lock = healthLockStore.state(for: device.id) {
+                status.healthLockDeadline = lock.unlocksAt
+                // A lock this app applied is still on the device, so the row has to say so
+                // before the first read rather than after it.
+                if lock.isApplied, !lock.isExpired {
+                    status.isLocked = true
+                }
+            }
             statuses[device.id] = status
         }
     }

@@ -76,6 +76,7 @@ struct StatsView: View {
                         range: range,
                         totals: totals,
                         previousTotals: previousTotals,
+                        earlyUnlocks: insights.earlyUnlocks,
                         onStep: step,
                         onPickDate: { isPickingDate = true },
                         onPickCustomRange: {

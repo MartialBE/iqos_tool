@@ -8,11 +8,13 @@
 "%.2f packs" = "%.2f packs";
 "%@ a day" = "%@ a day";
 "%@ is locked until %@. The app will tell you when to pick it up." = "%@ is locked until %@. The app will tell you when to pick it up.";
+"%@ is unlocked. It will heat again." = "%@ is unlocked. It will heat again.";
 "%@ · %d sticks" = "%@ · %d sticks";
 "%@ – %@" = "%@ – %@";
 "%@, %d sticks" = "%@, %d sticks";
 "%@, no usage" = "%@, no usage";
 "%d days" = "%d days";
+"%d released early" = "%d released early";
 "%d sticks" = "%d sticks";
 "%d sticks recorded" = "%d sticks recorded";
 "%lld days with records" = "%lld days with records";
@@ -142,6 +144,7 @@
 "Done" = "Done";
 "Drag across the chart to read a bar." = "Drag across the chart to read a bar.";
 "Each cell is that day's sticks" = "Each cell is that day's sticks";
+"Early unlocks" = "Early unlocks";
 "Eco" = "Eco";
 "Eco battery mode" = "Eco battery mode";
 "Enable gesture control on supported devices" = "Enable gesture control on supported devices";
@@ -171,6 +174,7 @@
 "Health lock expired; unlocked" = "Health lock expired; unlocked";
 "Health lock finished" = "Health lock finished";
 "Health lock on" = "Health lock on";
+"Health lock released" = "Health lock released";
 "Heating" = "Heating";
 "Heating Start" = "Heating Start";
 "Heating Time" = "Heating Time";
@@ -500,6 +504,7 @@
 "puffs" = "puffs";
 "read log entry time" = "read log entry time";
 "reads" = "reads";
+"released before the deadline" = "released before the deadline";
 "roughly" = "roughly";
 "signal unknown" = "signal unknown";
 "smoking hours" = "smoking hours";

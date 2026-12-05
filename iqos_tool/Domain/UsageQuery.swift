@@ -229,6 +229,8 @@ enum UsageQuery {
         var sticksPerDay: Double?
         /// Packs per day, i.e. `sticksPerDay / sticksPerPack`.
         var packsPerDay: Double?
+        /// Locks the user released before their deadline inside the range.
+        var earlyUnlocks: Int = 0
         var packsPerDaySticks: Int { PackPricingConstants.sticksPerPack }
     }
 
@@ -242,6 +244,9 @@ enum UsageQuery {
         var insights = Insights()
         let totals = totals(in: interval, deviceID: deviceID, ledger: ledger, calendar: calendar)
         insights.puffsPerStick = totals.puffsPerStick
+        insights.earlyUnlocks = devices(in: ledger, deviceID: deviceID).reduce(0) { count, device in
+            count + device.unlocks.filter { $0.date >= interval.start && $0.date < interval.end }.count
+        }
         insights.secondsPerStick = totals.secondsPerStick
 
         // Days with at least one stick, so "tracked day" means a day we saw usage.

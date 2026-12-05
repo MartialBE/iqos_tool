@@ -165,6 +165,12 @@ struct ReportCardView: View {
                 String(localized: "roughly"),
                 .teal
             )
+            fact(
+                "lock.open", "Early unlocks",
+                "\(insights.earlyUnlocks)",
+                String(localized: "released before the deadline"),
+                .red
+            )
         }
     }
 

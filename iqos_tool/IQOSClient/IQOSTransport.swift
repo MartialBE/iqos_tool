@@ -269,6 +269,17 @@ public actor IQOSDevice {
         try await setLocked(true)
     }
 
+    /// The lock flag as the device holds it: `02 FF 00 00` locked, `00 00 00 00` unlocked.
+    ///
+    /// Readable at any time, which matters because the row on screen used to show only what
+    /// this app had written itself: a health lock applied on an earlier launch, or a flag
+    /// the firmware had already cleared, was reported wrong until the next write.
+    public func readLockState() async throws -> Bool {
+        try require(.deviceLock)
+        let frame = try await request(registers.lock)
+        try IQOSProtocolParser.rejectIfRefused(frame, "Device lock")
+        return (frame.payload.first ?? 0x00) != 0x00
+    }
     /// Unlocking mirrors [`lock()`](lock()), clearing the same flag.
     public func unlock() async throws {
         try await setLocked(false)

@@ -12,6 +12,8 @@ struct StatsHeaderView: View {
     let range: StatsRange?
     let totals: UsageTotals
     let previousTotals: UsageTotals?
+    /// Locks released before their deadline inside the range.
+    let earlyUnlocks: Int
     let onStep: (Int) -> Void
     let onPickDate: () -> Void
     let onPickCustomRange: () -> Void
@@ -30,6 +32,9 @@ struct StatsHeaderView: View {
             periodRow
             rangeRow
             totalsRow
+            if earlyUnlocks > 0 {
+                releaseNote
+            }
         }
     }
 
@@ -142,6 +147,18 @@ struct StatsHeaderView: View {
                 tint: totals.isPriced ? .metricTint(.spend) : .secondary
             )
         }
+    }
+
+    /// The health lock is the only thing in the app that stops a device heating, so how often
+    /// it is overridden is a fact about the numbers above rather than a footnote.
+    private var releaseNote: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "lock.open")
+            Text(String(format: String(localized: "%d released early"), earlyUnlocks))
+            Spacer(minLength: 0)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
     }
 
     private func title(_ period: StatsPeriod) -> LocalizedStringKey {

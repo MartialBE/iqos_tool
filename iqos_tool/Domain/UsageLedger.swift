@@ -35,6 +35,20 @@ struct ReadEntry: Codable, Equatable, Sendable, Identifiable {
     var delta: UsageTotals
 }
 
+/// One lock released before its deadline.
+///
+/// Kept apart from the reads because it is the opposite kind of event: a read says the
+/// device was used, this says the app was told not to hold it. The health lock is the only
+/// thing in the app that stops a device from heating, so how often it is overridden is the
+/// number that says whether the lock is set to something the user can live with - and
+/// nothing else in the ledger can answer that.
+struct UnlockEntry: Codable, Equatable, Sendable, Identifiable {
+    var id = UUID()
+    var date: Date
+    /// How much of the lock window was still to run when it was released.
+    var releasedEarlyBy: TimeInterval
+}
+
 /// Everything recorded for one device.
 struct DeviceLedger: Codable, Equatable, Sendable {
     /// Stable across launches: the peripheral UUID on iOS, or the serial number
@@ -50,6 +64,8 @@ struct DeviceLedger: Codable, Equatable, Sendable {
     var days: [String: DayRecord]
     /// Newest first, capped. Only reads that observed growth are kept.
     var reads: [ReadEntry]
+    /// Newest first, capped. Locks the user released before their deadline.
+    var unlocks: [UnlockEntry]
 
     init(
         id: String,
@@ -59,7 +75,8 @@ struct DeviceLedger: Codable, Equatable, Sendable {
         lastCounters: LifetimeCounters? = nil,
         lastReadAt: Date? = nil,
         days: [String: DayRecord] = [:],
-        reads: [ReadEntry] = []
+        reads: [ReadEntry] = [],
+        unlocks: [UnlockEntry] = []
     ) {
         self.id = id
         self.name = name
@@ -69,10 +86,11 @@ struct DeviceLedger: Codable, Equatable, Sendable {
         self.lastReadAt = lastReadAt
         self.days = days
         self.reads = reads
+        self.unlocks = unlocks
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, model, serialNumber, lastCounters, lastReadAt, days, reads
+        case id, name, model, serialNumber, lastCounters, lastReadAt, days, reads, unlocks
     }
 
     init(from decoder: Decoder) throws {
@@ -85,7 +103,12 @@ struct DeviceLedger: Codable, Equatable, Sendable {
         lastReadAt = try container.decodeIfPresent(Date.self, forKey: .lastReadAt)
         days = try container.decodeIfPresent([String: DayRecord].self, forKey: .days) ?? [:]
         reads = try container.decodeIfPresent([ReadEntry].self, forKey: .reads) ?? []
+        unlocks = try container.decodeIfPresent([UnlockEntry].self, forKey: .unlocks) ?? []
     }
+
+    /// Releases are rarer than reads and matter for a long time: a year of them is a few
+    /// hundred entries, and the count is the number the statistics screen reports.
+    static let unlockCapacity = 500
 
     /// How many observations to keep per device. A year of hourly use is a few
     /// thousand rows; this keeps the file small while covering the detail screen.
@@ -98,7 +121,7 @@ struct DeviceLedger: Codable, Equatable, Sendable {
 
 /// The whole usage database: one entry per device, merged on demand.
 struct UsageLedger: Codable, Equatable, Sendable {
-    static let currentVersion = 3
+    static let currentVersion = 4
 
     var version: Int
     var devices: [DeviceLedger]
@@ -195,6 +218,32 @@ struct UsageLedger: Codable, Equatable, Sendable {
         return RecordOutcome(delta: delta, counterWentBackwards: false, isBaseline: false)
     }
 
+    /// Record that a lock was released before its deadline.
+    ///
+    /// Recorded against the device that held it, with how much of the window was left, so
+    /// the statistics can say how often the health lock is overridden rather than only
+    /// that it exists.
+    @discardableResult
+    mutating func recordEarlyUnlock(
+        id: String,
+        name: String,
+        model: IQOSDeviceModel,
+        releasedEarlyBy: TimeInterval,
+        date: Date = Date()
+    ) -> UnlockEntry {
+        var ledger = device(id: id) ?? DeviceLedger(id: id, name: name, model: model)
+        ledger.name = name
+        ledger.model = model
+
+        let entry = UnlockEntry(date: date, releasedEarlyBy: max(releasedEarlyBy, 0))
+        ledger.unlocks.insert(entry, at: 0)
+        if ledger.unlocks.count > DeviceLedger.unlockCapacity {
+            ledger.unlocks.removeLast(ledger.unlocks.count - DeviceLedger.unlockCapacity)
+        }
+        upsert(ledger, id: id)
+        return entry
+    }
+
     struct RecordOutcome: Equatable, Sendable {
         var delta: UsageTotals
         var counterWentBackwards: Bool
@@ -247,6 +296,7 @@ struct UsageLedger: Codable, Equatable, Sendable {
             return parsed >= minimum
         }
         device.reads.removeAll { $0.date < minimum }
+        device.unlocks.removeAll { $0.date < minimum }
     }
 }
 
