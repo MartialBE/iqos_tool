@@ -83,6 +83,11 @@ final class DeviceManager: ObservableObject {
     private var nextAttempt: [String: Date] = [:]
     /// When the current read started, so a stuck one can be spotted and dropped.
     private var refreshStarted: [String: Date] = [:]
+    /// When this device last had its lock flag written. The device tears the link
+    /// down within seconds of committing that flag, and it stays unreachable for a
+    /// few minutes afterwards, so an immediately-following failure is expected
+    /// rather than a reason to back off.
+    private var lastLockWrite: [String: Date] = [:]
     #if os(iOS)
     /// Last known state of each device's lock reminder, for the diagnostics export.
     /// A notification that never got scheduled looks exactly like one that fired into
@@ -121,9 +126,9 @@ final class DeviceManager: ObservableObject {
         migrateLegacyHistoryIfNeeded()
         // Any disconnect — ours or not — kills the cached transport, so the client
         // has to tell us rather than let every later read time out.
-        client.onDisconnect = { [weak self] identifier, reason in
+        client.onDisconnect = { [weak self] identifier, reason, wasIntentional in
             Task { @MainActor [weak self] in
-                self?.handleDisconnect(identifier, reason: reason)
+                self?.handleDisconnect(identifier, reason: reason, wasIntentional: wasIntentional)
             }
         }
         // iOS waking the app for a pending connect used to end in a log line and
@@ -207,6 +212,13 @@ final class DeviceManager: ObservableObject {
     }
 
     func remove(id: String) {
+        // A removed device keeps no link: nothing would ever read it again, and an
+        // abandoned link is what leaves a device unreachable until it is restarted.
+        if let uuid = UUID(uuidString: id) {
+            Task { [weak self] in
+                await self?.client.disconnectAndWait(uuid)
+            }
+        }
         liveDevices[id] = nil
         workChains[id]?.cancel()
         workChains[id] = nil
@@ -317,8 +329,10 @@ final class DeviceManager: ObservableObject {
                 status.serialNumber = await device.connectedDevice.deviceInfo.serialNumber
             }
 
-            await enforceHealthLock(for: known, device: device)
+            // Queued writes go first: applying the lock flag ends the link, so
+            // anything still queued after it would fail for no reason.
             await drainPendingActions(for: known, device: device)
+            await enforceHealthLock(for: known, device: device)
 
             status.lastRead = Date()
             status.isBusy = false
@@ -347,16 +361,38 @@ final class DeviceManager: ObservableObject {
                 }
                 deviceStore.save(knownDevices)
             }
+            await releaseLink(id)
         } catch {
             liveDevices[id] = nil
-            updateStatus(id) {
-                $0.isBusy = false
-                $0.isReachable = false
-                $0.lastError = Self.describe(error)
+            // The device tears the link down seconds after committing a lock flag and
+            // then refuses connections for minutes. Treating that as a failure is what
+            // drove the retry schedule into a storm it could never win.
+            if let wrote = lastLockWrite[id], LinkPolicy.isRebuilding(afterLockWrite: wrote) {
+                updateStatus(id) {
+                    $0.isBusy = false
+                    $0.isReachable = true
+                    $0.lastError = nil
+                }
+                nextAttempt[id] = Date().addingTimeInterval(LinkPolicy.rebuildDelay)
+                log(
+                    .info,
+                    "Lock written \(Int(Date().timeIntervalSince(wrote)))s ago; the device rebuilds"
+                        + " its link, next attempt in \(Int(LinkPolicy.rebuildDelay / 60))m",
+                    deviceID: id
+                )
+            } else {
+                updateStatus(id) {
+                    $0.isBusy = false
+                    $0.isReachable = false
+                    $0.lastError = Self.describe(error)
+                }
+                let elapsed = String(format: "%.1fs", Date().timeIntervalSince(started))
+                log(.warning, "Unreachable after \(elapsed): \(Self.describe(error))", deviceID: id)
+                registerFailure(id)
             }
-            let elapsed = String(format: "%.1fs", Date().timeIntervalSince(started))
-            log(.warning, "Unreachable after \(elapsed): \(Self.describe(error))", deviceID: id)
-            registerFailure(id)
+            // A failed pass must not leave its half-open link behind either: that is
+            // precisely the state the device cannot recover from on its own.
+            await releaseLink(id)
         }
     }
 
@@ -498,6 +534,9 @@ final class DeviceManager: ObservableObject {
                 try await self.perform(action, on: device)
                 self.log(.success, "\(action.localizedSummary) applied", deviceID: id)
                 self.pendingActions = self.pendingStore.removeAll(for: id)
+                if action == .lock || action == .unlock {
+                    self.lastLockWrite[id] = Date()
+                }
                 self.updateStatus(id) { status in
                     switch action {
                     case let .brightness(percent): status.brightnessPercent = Int(percent)
@@ -516,6 +555,9 @@ final class DeviceManager: ObservableObject {
                     deviceID: id
                 )
             }
+            // Whatever happened, the link ends here rather than sitting open until
+            // iOS stops servicing it.
+            await self.releaseLink(id)
         }
     }
 
@@ -649,8 +691,10 @@ final class DeviceManager: ObservableObject {
     private func enforceHealthLock(for known: KnownDevice, device: IQOSDevice) async {
         guard let state = healthLockStore.state(for: known.id) else { return }
         do {
+            var wrote = false
             if state.isExpired {
                 try await device.unlock()
+                wrote = true
                 healthLockStore.remove(deviceID: known.id)
                 // Deliberately not cancelling the notification here: this is the
                 // deadline, so it is the one that has to be delivered.
@@ -658,6 +702,7 @@ final class DeviceManager: ObservableObject {
                 log(.success, "Health lock expired; unlocked", deviceID: known.id)
             } else if !state.isApplied {
                 try await device.lock()
+                wrote = true
                 healthLockStore.upsert(
                     HealthLockState(
                         deviceID: state.deviceID,
@@ -672,6 +717,13 @@ final class DeviceManager: ObservableObject {
                 }
                 log(.success, "Health lock applied", deviceID: known.id)
             }
+            if wrote {
+                lastLockWrite[known.id] = Date()
+                // The device rebuilds its link the moment the flag commits, so the
+                // rest of this pass can only fail. Close the link ourselves instead of
+                // spending the pass on timeouts it can no longer answer.
+                await releaseLink(known.id)
+            }
         } catch {
             log(.warning, "Health lock: \(Self.describe(error))", deviceID: known.id)
         }
@@ -679,19 +731,55 @@ final class DeviceManager: ObservableObject {
 
     private func enforceHealthLockNow(_ id: String) async {
         guard let known = knownDevices.first(where: { $0.id == id }) else { return }
-        guard let device = try? await connection(for: known) else { return }
+        guard let device = try? await connection(for: known) else {
+            await releaseLink(id)
+            return
+        }
         await enforceHealthLock(for: known, device: device)
+        await releaseLink(id)
+    }
+
+    /// Hand the link back instead of leaving it up.
+    ///
+    /// A link nobody reads is the failure this app produces on its own: iOS suspends
+    /// with the connection still open, stops servicing it, and the device is left
+    /// holding a peer that never answers - which is the state it needs a power cycle
+    /// to leave. Ending every pass here keeps the device's one connection slot free.
+    private func releaseLink(_ id: String) async {
+        guard let uuid = UUID(uuidString: id) else { return }
+        let wasOpen = client.isConnected(uuid)
+        liveDevices[id] = nil
+        await client.disconnectAndWait(uuid)
+        if wasOpen {
+            log(.info, "Link closed; the device is free for the next pass", deviceID: id)
+        }
+        rearmIfBackgrounded(uuid)
     }
 
     // MARK: - Background
 
-    /// Called when the app goes to the background: arm one pending connection per
-    /// known device so iOS can wake the app when a device becomes reachable, and ask
-    /// for an opportunistic refresh.
+    /// Called when the app goes to the background: close every live link, arm one
+    /// pending connection per known device so iOS can wake the app when a device
+    /// becomes reachable, and ask for an opportunistic refresh.
+    ///
+    /// The close is the point. Leaving the links up is what the device answers with a
+    /// supervision timeout once iOS stops servicing them, and a device that timed out
+    /// on a peer which never came back stays unreachable for tens of minutes - the
+    /// restart the user has to do by hand.
     func enterBackground() {
         stopRefreshLoop()
-        guard settings.backgroundRefreshEnabled else { return }
-        armPendingConnections()
+        let live = Array(liveDevices.keys)
+        let armAfterwards = settings.backgroundRefreshEnabled
+        Task { [weak self] in
+            guard let self else { return }
+            for id in live {
+                await self.releaseLink(id)
+            }
+            if armAfterwards {
+                self.armPendingConnections()
+            }
+        }
+        guard armAfterwards else { return }
         #if os(iOS)
         if let failure = BackgroundRefresh.schedule(earliestAfter: TimeInterval(settings.autoRefreshInterval)) {
             log(.warning, "Background refresh refused by iOS: \(failure)", deviceID: nil)
@@ -759,6 +847,12 @@ final class DeviceManager: ObservableObject {
                 $0.lastError = "read timed out"
             }
             registerFailure(id)
+            // The chain was cancelled, so it never reaches its own close: the link it
+            // left half-open is released here instead.
+            let stuck = id
+            Task { [weak self] in
+                await self?.releaseLink(stuck)
+            }
         }
     }
 
@@ -901,31 +995,45 @@ final class DeviceManager: ObservableObject {
     /// is only awake for seconds: read the device now, before it is suspended again.
     private func handleConnect(_ identifier: UUID) {
         let id = identifier.uuidString
-        guard let device = knownDevices.first(where: { $0.id == id }) else { return }
+        guard knownDevices.contains(where: { $0.id == id }) else { return }
         log(.info, "Connected\(liveDevices[id] == nil ? " in the background" : "")", deviceID: id)
         updateStatus(id) { $0.isReachable = true; $0.lastError = nil }
+        // Deliberately no re-arm here. The read this schedules closes the link when it
+        // is done and arms then, and arming now would cancel the connection the
+        // wake-up was for.
         refresh(id)
-        if device.isAutoRefreshEnabled, settings.backgroundRefreshEnabled {
-            armPendingConnections()
-        }
     }
 
-    private func handleDisconnect(_ identifier: UUID, reason: String?) {
+    private func handleDisconnect(_ identifier: UUID, reason: String?, wasIntentional: Bool) {
         let id = identifier.uuidString
         guard knownDevices.contains(where: { $0.id == id }) else { return }
         liveDevices[id] = nil
-        updateStatus(id) {
-            $0.isReachable = false
-            $0.isBusy = false
-            $0.lastError = reason.map { "disconnected: \($0)" } ?? "disconnected"
+        // Closing the link ourselves is the normal end of a read now, so it must not
+        // reach the device row as "unreachable": the app would look broken after every
+        // successful pass.
+        if !wasIntentional {
+            updateStatus(id) {
+                $0.isReachable = false
+                $0.isBusy = false
+                $0.lastError = reason.map { "disconnected: \($0)" } ?? "disconnected"
+            }
+            log(.info, "Connection lost", deviceID: id)
         }
-        // Re-arm so iOS wakes the app when the device is next awake, which is the
-        // only moment it can be read at all.
-        if settings.backgroundRefreshEnabled,
-           knownDevices.first(where: { $0.id == id })?.isAutoRefreshEnabled == true {
-            client.armPendingConnection(identifier: identifier, localName: nil)
-        }
-        log(.info, "Connection lost", deviceID: id)
+        rearmIfBackgrounded(identifier)
+    }
+
+    /// Hand a device back to the system as a pending connect, but only while the app
+    /// is in the background. In the foreground the refresh loop is the better poll,
+    /// and an armed attempt would make every read adopt a connect it never issued.
+    private func rearmIfBackgrounded(_ identifier: UUID) {
+        // `scenePhase` is not visible here, so the same signal the background pass
+        // uses decides it: a live refresh loop means the app is on screen.
+        guard LinkPolicy.shouldArmAfterPass(
+            backgroundRefreshEnabled: settings.backgroundRefreshEnabled,
+            autoRefreshEnabled: knownDevices.first(where: { $0.id == identifier.uuidString })?.isAutoRefreshEnabled == true,
+            isBackground: refreshLoop == nil
+        ) else { return }
+        client.armPendingConnection(identifier: identifier, localName: nil)
     }
 
     /// Set or clear the user's name for a device. The advertised name stays as it is:
@@ -1110,6 +1218,16 @@ final class DeviceManager: ObservableObject {
             lines.append("    last read: \(stamp(status.lastRead))")
             lines.append("    last error: \(status.lastError ?? "none")")
             lines.append("    auto refresh: \(device.isAutoRefreshEnabled), last seen: \(stamp(device.lastSeen))")
+            // Whether a link is open right now decides everything else in this file,
+            // and it was the one fact the export did not state.
+            let linkState = device.uuid.map { client.isConnected($0) } == true ? "connected" : "closed"
+            lines.append("    link: \(linkState)")
+            if let wrote = lastLockWrite[device.id] {
+                lines.append("    lock last written: \(stamp(wrote))")
+            }
+            if let schedule = retry[device.id], !schedule.isHealthy {
+                lines.append("    retry: \(schedule.failures) failure(s), next attempt \(stamp(nextAttempt[device.id]))")
+            }
             let lockLeft = status.healthLockDeadline.map {
                 String(format: "%.0fs left, until %@", $0.timeIntervalSinceNow,
                        $0.formatted(date: .omitted, time: .shortened))
