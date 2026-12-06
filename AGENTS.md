@@ -66,8 +66,8 @@ Two protocol invariants govern all client work, both documented in `PROTOCOL.md`
 | `iqos_tool/App/` | `AppShell` → compliance gate → `RootView` tab shell (`AppTab`: devices, statistics, report, settings) |
 | `iqos_tool/Design/` | `GlassCard`, `SectionHeading`, `MetricTile`, `StatusPill`, `Color.seriesColor(_:)` — the only place card chrome is defined |
 | `Shared/` | `UsageTotals`, `MoneyFormat`. Compiled into **both** the app and the widget: extension-safe APIs only |
-| `iqos_toolTests/` | XCTest unit suite (10 files) |
-| `iqos_tool_widget/` | WidgetKit extension + `WidgetBridge` (currently not embedded in the app; see Traps) |
+| `iqos_toolTests/` | XCTest unit suite (13 files, 87 test methods) |
+| `iqos_tool_widget/` | WidgetKit extension + `WidgetBridge`. **Embedded in the app**: the app target owns the `Embed Foundation Extensions` phase and the target dependency. Nothing writes its snapshot, so it renders placeholder zeros (see Traps) |
 | `packaging/` | `build_local.sh` — `.ipa` + `.ipk` producer |
 | `dist/`, `test/` | Gitignored build artifacts and manual diagnostic/screenshot drops. Never commit, never delete. `.gitignore` also covers `skills-lock.json`, `.agents/`, `.claude/` — agent scratch dirs, not source |
 
@@ -182,7 +182,7 @@ Scopes in use: `ui`, `ble`, `devices`, `stats`, `report`, `settings`, `healthloc
 | `iqos_tool/iqos_toolApp.swift` | `@main`; registers `NotificationPresenter` and the BG task **before** the first frame — the reason `DeviceManager` is a singleton |
 | `iqos_tool/App/RootView.swift` | `AppShell` (compliance gate) + `AppTab`/`TabView`. A new screen needs a case here |
 | `iqos_tool/App/ComplianceGate.swift` | First-run age/region gate; blocks all rendering until answered |
-| `iqos_tool/Services/DeviceManager.swift` | 1100 lines, the spine: BLE lifecycle, refresh loop, health lock, action queue, ledger writes, log, backup. Read it before touching anything user-visible |
+| `iqos_tool/Services/DeviceManager.swift` | ~1500 lines, the spine: BLE lifecycle, refresh loop, health lock, action queue, ledger writes, log, backup. Read it before touching anything user-visible |
 | `iqos_tool/IQOSClient/IQOSProtocol.swift` | Register map, frame build/parse, CRC-8, reply kinds, every parser |
 | `iqos_tool/IQOSClient/IQOSTransport.swift` | `IQOSTransport` seam + `IQOSDevice` (every device command lives here) |
 | `iqos_tool/Domain/UsageLedger.swift` | Ledger schema (`currentVersion = 3`) and counter differencing |
@@ -191,7 +191,7 @@ Scopes in use: `ui`, `ble`, `devices`, `stats`, `report`, `settings`, `healthloc
 | `PROTOCOL.md` | Reverse-engineered BLE protocol notes: framing, CRC offset, network echo, register table, refusal codes, upstream crate bugs. **Update it with any `IQOSClient/` change** |
 | `iqos_tool-Info.plist` | Authoritative plist (`GENERATE_INFOPLIST_FILE = NO`) |
 | `iqos_tool.xcodeproj/project.pbxproj` | Targets, synced folders, version numbers |
-| `apps.json` | SideStore source manifest; newest-first `versions[]` with real IPA byte `size` |
+| `apps.json` | SideStore source manifest: source `identifier` (immutable once published), newest-first `versions[]` with the **published** IPA byte `size`, `appPermissions` mirroring the IPA, and newest-first `news[]`. See *Releasing to SideStore* |
 | `packaging/build_local.sh` | `.ipa` + `.ipk` producer, including a hand-written Debian `ar` archive |
 
 ## Runtime/Tooling Preferences
@@ -209,15 +209,89 @@ Scopes in use: `ui`, `ble`, `devices`, `stats`, `report`, `settings`, `healthloc
   reads the built `Info.plist`.
 - Bundle ids: app `iqos-tool.iqos-tool`, widget `iqos-tool.iqos-tool.widget`. The jailbreak package id
   `com.jonas7414.iqtool` is intentionally different.
-- Release flow: bump versions → `./packaging/build_local.sh` → add a `versions[]` entry to `apps.json`
-  (real IPA size in bytes; older entries also carry `downloadURL` + `minOSVersion: "26.4"`) → commit →
-  `git tag v<version>` → push tags. The workflow publishes the `.ipa` only; the `.ipk` is manual.
+- Release flow: bump versions → commit → `git tag v<version>` → push the tag. The tag triggers
+  `.github/workflows/sidestore-release.yml`, which builds the unsigned `.ipa` and publishes it, and
+  **only then** is the real IPA size known. `apps.json` is updated from the published asset
+  afterwards, on `main` (the tag is not moved). The `.ipk` is never produced by CI.
 
-### Known Traps
+## Releasing to SideStore
 
-- **The widget is not part of the app build.** The `Embed Foundation Extensions` phase and the target
-  dependency objects exist in `project.pbxproj` but are detached — the app target's `buildPhases` and
-  `dependencies` do not include them. Do not "restore" them; releases ship without the extension.
+`apps.json` is the manifest SideStore reads, and `v*` tags publish the IPA that it must point at. The
+two are ordered: the workflow produces the artifact, the manifest then describes it.
+
+1. **Bump the version.** `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION`, eight pairs, by hand — see
+   `BUILD.md`. SideStore only offers an upgrade whose `version` is higher than the installed
+   `CFBundleShortVersionString`.
+2. **Commit, tag, push the tag.**
+
+   ```bash
+   git push origin main
+   git tag v2.5.6 && git push origin v2.5.6
+   ```
+
+   Push workflow files (`.github/workflows/*`) over SSH, or with a token carrying the `workflow`
+   scope; `gh`'s default `repo` scope makes GitHub reject the push.
+3. **Wait for the run, then read the size off the published asset.** The CI IPA is *not* byte
+   identical to `./packaging/build_local.sh` output — v2.5.6 was 3305719 from CI against 3262478
+   locally — so never copy the local number into the manifest.
+
+   ```bash
+   curl -sS https://api.github.com/repos/MartialBE/iqos_tool/releases/tags/v2.5.6 \
+     | jq '.assets[] | "\(.name) \(.size)"'
+   ```
+4. **Add the `versions[]` entry, newest first.** All five keys are load-bearing: `downloadURL` has to
+   resolve, `size` has to equal the asset byte count, `version`/`buildVersion` have to match the IPA's
+   `Info.plist` exactly.
+
+   ```json
+   {
+     "version": "2.5.6",
+     "buildVersion": "33",
+     "date": "2026-12-06",
+     "localizedDescription": "What changed in this release, in one paragraph.",
+     "size": 3305719,
+     "downloadURL": "https://github.com/MartialBE/iqos_tool/releases/download/v2.5.6/iqos_tool-v2.5.6.ipa",
+     "minOSVersion": "26.4"
+   }
+   ```
+
+   `localizedDescription` here is *what's new in this version*, not the app blurb — the app blurb is
+   `apps[0].localizedDescription`.
+5. **Add the `news[]` item, newest first.** `identifier` must be unique across the file,
+   `date` is ISO 8601, `appID` is the app's `bundleIdentifier`.
+
+   ```json
+   {
+     "title": "IQ Tool 2.5.6",
+     "identifier": "iq-tool-2.5.6",
+     "caption": "One sentence, shown in the SideStore news feed.",
+     "date": "2026-12-06",
+     "tintColor": "0A84FF",
+     "appID": "iqos-tool.iqos-tool"
+   }
+   ```
+6. **Keep `appPermissions` truthful.** AltStore/SideStore check declared permissions against the
+   downloaded IPA and refuse an install whose permissions do not match. The CI IPA is unsigned, so it
+   carries no entitlements (`"entitlements": []`); `privacy` lists the usage-description keys the app
+   actually ships (`NSBluetoothAlwaysUsageDescription`). Do not revive the retired
+   `NSBluetoothUsageDescription` entry.
+7. **Validate and push `main`.**
+
+   ```bash
+   jq -e '.identifier, (.news|map(.identifier)|length == (unique|length)), .apps[0].versions[0]' apps.json
+   git add apps.json && git commit -m "chore(release): list <version> in the source manifest"
+   git push origin main
+   ```
+
+Never change the source `identifier` (`io.github.martialbe.iqtool.source`) once published: every
+existing user would have to remove the source and add it again. The `bundleIdentifier`
+(`iqos-tool.iqos-tool`) must keep matching the app's `PRODUCT_BUNDLE_IDENTIFIER`.
+
+## Known Traps
+
+- **The widget *is* part of the app build.** The app target owns the `Embed Foundation Extensions`
+  phase and a target dependency on `iqos_tool_widget`, and the published IPA contains
+  `Payload/iqos_tool.app/PlugIns/iqos_tool_widget.appex`. Releases ship the extension.
 - **Nothing writes the widget snapshot.** `WidgetBridge.write(_:)` is defined but never called from
   `iqos_tool/`, so `IQOSStatsProvider` always renders `WidgetSnapshot.placeholder`.
 - **The app target has no `CODE_SIGN_ENTITLEMENTS`.** `iqos_tool/iqos_tool.entitlements` only reaches a
@@ -238,7 +312,7 @@ Scopes in use: `ui`, `ble`, `devices`, `stats`, `report`, `settings`, `healthloc
 - Framework: **XCTest only** (no Swift Testing). `final class FooTests: XCTestCase`, `@testable import
   iqos_tool`, one behaviour per method, sentence-style names (`testCounterResetRebaselinesInsteadOfBilling`),
   a class-level doc comment naming the invariant the file pins.
-- All 69 unit tests are **synchronous** — no async/await, no expectations. The test target does not set
+- All 87 unit tests are **synchronous** — no async/await, no expectations. The test target does not set
   default main-actor isolation, so domain types stay callable without annotations: keep new logic in
   `Domain/`/`Shared/` as pure `Sendable` values with `static` functions and it stays synchronous.
 - Determinism is non-negotiable and cheap here: pass a frozen UTC `Calendar` (`TimeZone(secondsFromGMT: 0)`),

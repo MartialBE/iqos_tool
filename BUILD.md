@@ -132,35 +132,56 @@ Then rebuild. SideStore compares the version string, so a rebuilt IPA has to car
 
 ## Publishing to the SideStore source
 
-`apps.json` is the source manifest SideStore reads. Every release adds one **newest-first** entry
-with the real IPA size in bytes:
+`apps.json` is the manifest SideStore reads, so it has to describe the artifact CI published, not the
+one `build_local.sh` produced. Those are not byte identical — v2.5.6 came out at 3305719 bytes from
+CI against 3262478 locally — and SideStore compares the declared `size` against the download. Order
+matters: push the tag, let the workflow publish the IPA, then write the entries from that asset.
 
 ```bash
-python3 - <<'PY'
-import json, os
-p = 'apps.json'
-d = json.load(open(p))
-version, build = '2.4.1', '27'
-size = os.path.getsize(f'dist/iqos_tool-{version}.ipa')
-d['apps'][0]['versions'].insert(0, {
-    "version": version,
-    "buildVersion": build,
-    "date": "2026-12-05",
-    "localizedDescription": d['apps'][0]['localizedDescription'],
-    "size": size,
-})
-json.dump(d, open(p, 'w'), indent=2, ensure_ascii=False)
-open(p, 'a').write("\n")
-print(version, size)
-PY
+# 1. push the tag; .github/workflows/sidestore-release.yml builds and publishes the unsigned IPA
+git tag v2.5.6 && git push origin v2.5.6
+
+# 2. take the byte count and URL off the published asset
+curl -sS https://api.github.com/repos/MartialBE/iqos_tool/releases/tags/v2.5.6 \
+  | jq -r '.assets[] | "\(.size) \(.browser_download_url)"'
+
+# 3. add the entry and the news item, newest first, then commit on main; the tag stays put
+jq -e . apps.json >/dev/null && echo valid
+git add apps.json && git commit -m "chore(release): list 2.5.6 in the source manifest"
+git push origin main
 ```
 
-Commit, then tag and push — `.github/workflows/sidestore-release.yml` triggers on `v*` and builds
-the unsigned `.ipa` only. The `.ipk` is never produced by CI; run `build_local.sh` for it.
+Both entries, newest first in their arrays:
 
-```bash
-git tag v2.4.1 && git push origin v2.4.1
+```json
+"versions": [
+  {
+    "version": "2.5.6",
+    "buildVersion": "33",
+    "date": "2026-12-06",
+    "localizedDescription": "What changed in this release.",
+    "size": 3305719,
+    "downloadURL": "https://github.com/MartialBE/iqos_tool/releases/download/v2.5.6/iqos_tool-v2.5.6.ipa",
+    "minOSVersion": "26.4"
+  }
+],
+"news": [
+  {
+    "title": "IQ Tool 2.5.6",
+    "identifier": "iq-tool-2.5.6",
+    "caption": "One sentence for the news feed.",
+    "date": "2026-12-06",
+    "tintColor": "0A84FF",
+    "appID": "iqos-tool.iqos-tool"
+  }
+]
 ```
+
+`version` and `buildVersion` must match the IPA's `Info.plist` exactly or SideStore will not offer the
+update, and `localizedDescription` here is the release note — the app blurb is
+`apps[0].localizedDescription`. `appPermissions` has to mirror the IPA, and the source `identifier` is
+permanent once published. [`AGENTS.md`](AGENTS.md), section *Releasing to SideStore*, has the full
+checklist. The `.ipk` is never produced by CI; run `build_local.sh` for it.
 
 ## Installing what you built
 

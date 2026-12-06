@@ -1,14 +1,14 @@
 {
   "name": "IQ Tool",
-  "identifier": "com.jonas7414.iqtool.source",
+  "identifier": "io.github.martialbe.iqtool.source",
   "sourceURL": "https://raw.githubusercontent.com/MartialBE/iqos_tool/main/apps.json",
   "apps": [
     {
       "name": "IQ Tool",
       "bundleIdentifier": "iqos-tool.iqos-tool",
-      "developerName": "jonas7414",
+      "developerName": "MartialBE",
       "subtitle": "Bluetooth utility for supported devices",
-      "localizedDescription": "IQ Tool is an educational and research utility for connecting to supported devices, viewing usage data, managing device controls, and exporting debug reports.",
+      "localizedDescription": "IQ Tool connects to IQOS ILUMA devices over Bluetooth, reads battery, firmware and lifetime counters, and turns those counters into a per-device usage ledger with statistics, a shareable report and an optional health lock. For educational and research use. Fork of jonas7414/iqos_tool_ios_app, with protocol research from hauntedfail/iqos_cli. Not affiliated with Philip Morris International.",
       "iconURL": "https://raw.githubusercontent.com/MartialBE/iqos_tool/main/iqos_tool/Assets.xcassets/AppIcon.appiconset/ChatGPT%20Image%20May%2011%2C%202026%20at%2004_25_12%20PM-2-2-2.png",
       "tintColor": "0A84FF",
       "category": "utilities",
@@ -25,20 +25,11 @@
         }
       ],
       "appPermissions": {
-        "entitlements": [
-          {
-            "name": "Background Modes",
-            "reason": "Allow background Bluetooth refresh when iOS permits it."
-          }
-        ],
+        "entitlements": [],
         "privacy": [
           {
             "name": "NSBluetoothAlwaysUsageDescription",
-            "usageDescription": "This app connects to nearby supported devices over Bluetooth."
-          },
-          {
-            "name": "NSBluetoothUsageDescription",
-            "usageDescription": "This app connects to nearby supported devices over Bluetooth."
+            "usageDescription": "This app connects to nearby IQOS devices over Bluetooth."
           }
         ]
       }
@@ -46,67 +37,12 @@
   ],
   "news": [
     {
-      "title": "IQ Tool 2.5.1",
-      "identifier": "iq-tool-2.5.1",
-      "caption": "The Dynamic Island lock now looks like the app: a tinted badge, a rounded countdown, and each device in its own colour.",
-      "date": "2026-12-05",
-      "tintColor": "0A84FF"
-    },
-    {
-      "title": "IQ Tool 2.5.0",
-      "identifier": "iq-tool-2.5.0",
-      "caption": "The health lock lives in the Dynamic Island, settings are typed rather than tapped, and the app moves the way a phone should.",
-      "date": "2026-12-05",
-      "tintColor": "0A84FF"
-    },
-    {
-      "title": "IQ Tool 2.2.1",
-      "identifier": "iq-tool-2.2.1",
-      "caption": "Crash fix for the new statistics and report screens.",
-      "date": "2026-12-04",
-      "tintColor": "0A84FF"
-    },
-    {
-      "title": "IQ Tool 2.2.0",
-      "identifier": "iq-tool-2.2.0",
-      "caption": "New statistics screen with readable charts, and a shareable report that follows your theme.",
-      "date": "2026-12-04",
-      "tintColor": "0A84FF"
-    },
-    {
-      "title": "IQ Tool 2.1.0",
-      "identifier": "iq-tool-2.1.0",
-      "caption": "Export and import a backup, so usage moves between phones.",
-      "date": "2026-12-04",
-      "tintColor": "0A84FF"
-    },
-    {
-      "title": "IQ Tool 2.0.2",
-      "identifier": "iq-tool-2.0.2",
-      "caption": "Live refresh while open, richer saved logs, background wake-ups that actually read, widget removed.",
-      "date": "2026-12-04",
-      "tintColor": "0A84FF"
-    },
-    {
-      "title": "IQ Tool 2.0.1",
-      "identifier": "iq-tool-2.0.1",
-      "caption": "Connection fixes, device names, lifetime totals, and diagnostics export.",
-      "date": "2026-12-03",
-      "tintColor": "0A84FF"
-    },
-    {
-      "title": "IQ Tool 2.0.0",
-      "identifier": "iq-tool-2.0.0",
-      "caption": "Redesigned UI, usage ledger with statistics and reports, widget, and health lock.",
-      "date": "2026-12-03",
-      "tintColor": "0A84FF"
-    },
-    {
-      "title": "IQ Tool 1.0.4",
-      "identifier": "iq-tool-1.0.4",
-      "caption": "Redesigned UI with history and widget packaging disabled.",
-      "date": "2026-05-13",
-      "tintColor": "0A84FF"
+      "title": "IQ Tool 2.5.6",
+      "identifier": "iq-tool-2.5.6",
+      "caption": "Devices that stopped connecting recover on their own, reads no longer pile up, and an expired health lock lifts before the counters are read.",
+      "date": "2026-12-06",
+      "tintColor": "0A84FF",
+      "appID": "iqos-tool.iqos-tool"
     }
   ]
 }
