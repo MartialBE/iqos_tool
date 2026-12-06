@@ -178,7 +178,7 @@ git tag v2.4.1 && git push origin v2.4.1
 | `xcodebuild: error: Unable to find a destination matching…` for `test` | No simulator runtime ≥ 26.4 installed. The deployment target is 26.4, so an older runtime will not run the tests |
 | App launches but stores behave oddly after sideload | Expected: the App Group entitlement is missing, `SharedDefaults` falls back to `UserDefaults.standard`. `container_create_or_lookup_app_group_path_by_app_group_identifier: client is not entitled` in Console is that, not a bug in your build |
 | `Registration rejected; … is not advertised in the application's Info.plist` | `BGTaskSchedulerPermittedIdentifiers` and `BackgroundRefresh.taskIdentifier` disagree |
-| Widget renders zeros | The extension is deliberately detached from the app build; see README > Widget Status |
+| Widget renders zeros | The extension is embedded in the app but nothing writes the snapshot it reads; see README > Known limitations |
 
 ## Verifying a change to the client
 

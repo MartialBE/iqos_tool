@@ -1,196 +1,216 @@
 # IQ Tool
 
-[English](README.md) | 繁體中文
+[English](README.md) | [简体中文](README.zh-Hans.md) | 繁體中文
 
-<div align="center">
+[![iOS 26.4+](https://img.shields.io/badge/iOS-26.4%2B-black?logo=apple&logoColor=white)](https://developer.apple.com/ios/)
+[![Latest release](https://img.shields.io/github/v/release/MartialBE/iqos_tool)](https://github.com/MartialBE/iqos_tool/releases)
+[![SideStore source](https://img.shields.io/badge/SideStore-source-7B2CBF)](https://raw.githubusercontent.com/MartialBE/iqos_tool/main/apps.json)
 
-[![Swift](https://img.shields.io/badge/Swift-5-orange?style=for-the-badge&logo=swift&logoColor=white)](https://www.swift.org/)
-[![Platform](https://img.shields.io/badge/Platform-iOS-black?style=for-the-badge&logo=apple&logoColor=white)](https://developer.apple.com/ios/)
-[![Bluetooth](https://img.shields.io/badge/Bluetooth-CoreBluetooth-0082FC?style=for-the-badge&logo=bluetooth&logoColor=white)](https://developer.apple.com/documentation/corebluetooth)
-[![SideStore](https://img.shields.io/badge/SideStore-Source-7B2CBF?style=for-the-badge&logo=ios&logoColor=white)](https://raw.githubusercontent.com/MartialBE/iqos_tool/main/apps.json)
+IQ Tool 是一款 iOS App，透過低功耗藍牙連線 IQOS ILUMA 裝置。它能讀出韌體會回應的資訊——型號、
+序號、韌體版本、電量、終身計數、鎖定狀態——並把終身計數換算成每台裝置的用量帳本：支數、口數、
+加熱時間與花費，附上統計、可分享的報表圖片，以及選用的健康鎖定。僅供教育與研究用途。
 
-</div>
+> **本儲存庫是 fork。** 上游是
+> [`jonas7414/iqos_tool_ios_app`](https://github.com/jonas7414/iqos_tool_ios_app)，本 fork 以
+> [`MartialBE/iqos_tool`](https://github.com/MartialBE/iqos_tool) 維護，重做了介面、用量帳本、
+> 背景下讀取路徑與藍牙用戶端。Release 與 SideStore 來源都從本儲存庫發佈；fork 特有的問題請提到這裡，
+> 不要提到上游。
 
-IQ Tool 是一款 iOS 工具 App，僅供教育與研究用途。它可以透過藍牙連線到支援的 IQOS 系列裝置，查看裝置資訊、追蹤使用紀錄，並執行支援的控制功能。
+> 本專案與 Philip Morris International 無關，未受其授權、背書或贊助。IQOS 及相關名稱、商標與
+> 權利均歸 Philip Morris International 與其權利人所有。
 
-此 App 源自並參考 [`hauntedfail/iqos_cli`](https://github.com/hauntedfail/iqos_cli) 的裝置控制研究，再重新實作成適合 iPhone 使用的介面。
+## 螢幕截圖
 
-> 本專案與 Philip Morris International 無關，未受其授權、背書或贊助。IQOS 與相關商標、名稱及權利歸 Philip Morris International 與其權利人所有。
+<table>
+  <tr>
+    <td><img src="docs/screenshots/zh-Hant/devices.png" width="330" alt="裝置列表"></td>
+    <td><img src="docs/screenshots/zh-Hant/device.png" width="330" alt="裝置詳情"></td>
+  </tr>
+  <tr>
+    <td>已配對裝置：電量、今天用了多少，以及正在運作的健康鎖定。</td>
+    <td>裝置詳情：讀取結果、可用的設定、鎖定狀態與終身計數。</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/zh-Hant/stats.png" width="330" alt="統計"></td>
+    <td><img src="docs/screenshots/zh-Hant/report.png" width="330" alt="報表"></td>
+  </tr>
+  <tr>
+    <td>三台裝置的一個月：合計、每天一根分段長條、與上一期的比較、提前解除的次數。</td>
+    <td>報表卡片，算成一張圖片交給分享面板。</td>
+  </tr>
+</table>
 
 ## 功能
 
-- 掃描附近裝置並連線到已知裝置，可同時連線多台，並可自行為每台命名。
-- 在裝置詳情與統計頁可看到裝置自身的終身累計：出廠以來的支數、口數與加熱時數。
-- 顯示裝置名稱、型號、連線狀態、電量、訊號強度、序號、韌體、產品編號與溫度。
-- 讀取韌體版本、產品編號、總使用次數、使用天數與電壓等診斷資訊。
-- 以「每台裝置 × 小時」為單位記錄使用量：支數、口數、加熱時間與花費，並可彙總為日、週、年。
-- 統計頁可切換彙總維度與指標（支數 / 口數 / 加熱時間 / 金額），並提供熱力圖、柱狀圖、趨勢線、平均每支口數與日均加熱時間。
-- 可為週、月、年產生報表，並匯出成一張可分享的圖片：寬度對齊手機、跟隨目前的淺色或深色外觀，內容是一個大數字、一句結論、每天的格子、代價，以及開啟健康鎖時的規則。
-- 圖表可用手指讀取：提示框跟著手指移動，放開後數字留在下方；選了多台裝置時每根柱子會分段著色。
-- 可進入記錄明細，逐筆查看 App 實際讀取的時間。
-- 開啟 App 時可自動搜尋已知裝置，並在連線後自動更新資料。
-- 可自訂資料更新間隔、背景更新、背景掃描與自動搜尋。
-- 可設定健康鎖定：偵測到新增一支後，裝置會持續上鎖直到鎖定時間結束。
-- 開啟 App 時會依設定間隔持續讀取已知裝置；日誌會保存下來，重開 App 仍可看到先前發生什麼事。
-- 可將使用紀錄、已配對裝置與設定匯出成一個 JSON 檔，並在另一台手機匯入 —— 可合併到現有資料，或直接取代。
-- 支援裝置控制：
-  - 指示燈亮度
-  - Battery Mode：Performance / Eco
-  - Pause Mode
-  - FlexPuff
-  - Auto Start
-  - Smart Gesture
-  - 震動設定
-  - 上鎖 / 解鎖
-  - 尋找裝置
-- 可切換淺色、深色或跟隨系統外觀。
-- 可開啟或關閉除錯紀錄，並將診斷資訊匯出成一個文字檔。
-- 內建繁體中文與英文介面。
+### 裝置
+
+- 掃描、配對多台裝置，每台都可以自行命名。
+- 每台一張卡片：電量、型號、序號、是否可連，以及今天的用量。
+- 裝置本身的終身計數，與「配對後本 App 觀察到的那部分成長」分開顯示。
+- 裝置拿遠後卡片直接顯示無法連線，數字停在上一次讀取結果，重連依遞增間隔退避，而不是收到廣播就重試。
+
+### 用量帳本
+
+裝置只回報終身計數，不保存每天的歷史，所以帳本由相鄰兩次讀取相減得出：
+
+- 每次成功讀取都是一筆帶真實時間的觀察記錄，依時間倒序排在 **記錄明細** 裡。
+- 成長量記到觀察時刻所屬的小時，再合計成日、週、月、年。
+- 支數、口數與加熱秒數一定記錄；金額要設定每包價格之後才開始記，更早的日子可依需求重新計價。
+- 計數變小代表裝置被重置，這時重建基準，而不是記成負數的日子。
+
+### 統計
+
+- 週期：日、週、月、年、自訂區間或全部記錄；指標可切換為支數、口數、加熱時間或金額，並給出與上一週期的比較。
+- 分段長條圖，每台裝置一種顏色，按住可讀出某一天的數字。
+- 小時與星期的熱力圖，另有節奏卡片：連續天數、最多的一天、第一支與最後一支、平均每支口數、健康鎖定被提前解除的次數。
+- 裝置選擇器，統計可以只算一台，也可以算全部。
+
+### 報表
+
+- 週、月、年三種週期，算成一張手機螢幕寬度的圖片：主數字、與上一期相比的結論、每天的格子、花費、各裝置占比，以及健康鎖定的規則。
+- 依目前的淺色或深色外觀算圖，透過系統分享面板分享。
+
+### 健康鎖定
+
+- 選用功能。某次讀取發現多了一支之後，App 鎖住裝置，等設定的時間過去再解鎖。
+- 鎖定期間，鎖定畫面與動態島以即時動態顯示目前持有的全部鎖定，並在可以拿起裝置時發出通知。
+- 鎖定時長有上限，可以手動提前解除，已經過期的鎖定不會事後再套用。提前解除會記入記錄與統計。
+
+### 背景下讀取
+
+- 背景下重新整理由 iOS 決定。App 為每台裝置登記一個待連請求，`bluetooth-central` 會在裝置變為可連時喚醒它——那是唯一能讀出計數的時機；另有一個機會性的 `BGAppRefreshTask` 作為備援。背景下重新整理可按裝置關閉。
+- 兩者都不是計時器，從多工畫面強制關閉 App 後都會失效；只有前景是依固定間隔讀取。
+- IQOS 未被拿起或按下按鍵時會關閉射頻。App 在前景掃描已知裝置，一收到廣播就連上去，讀完釋放連線。
+
+### 設定
+
+只顯示目前型號確實回應得上的控制項。在 ILUMA i ONE 上是這四項：
+
+| 控制項 | 作用 |
+| --- | --- |
+| 指示燈 | 狀態燈亮度，0–100 %，5 % 一階 |
+| Auto Start | 插入菸彈後自動開始加熱 |
+| FlexPuff | FlexPuff 菸彈的額外口數 |
+| 裝置鎖定 | 鎖住加熱，直到再次解鎖 |
+
+每一次寫入都會驗證：先讀 type-0 的判定，再讀回值本身，被拒絕就照實回報，而不是讓開關看起來撥動了。裝置連不上時的寫入會排隊，下次連上後套用。
+
+### 備份與記錄
+
+- 帳本、已配對裝置與設定可輸出成一個 JSON 檔，在另一支手機匯入，可合併或取代。
+- 開啟除錯記錄後可以把診斷資訊輸出成文字檔；記錄會跨啟動保留，隔天再查「一直連不上」的現場也來得及。
+
+## 相容性
+
+| | ILUMA i ONE | 其他 ILUMA i | ILUMA / ILUMA PRIME |
+| --- | --- | --- | --- |
+| 電量、狀態、診斷、終身計數 | 支援 | 支援 | 支援 |
+| 指示燈亮度 | 支援 | 支援 | 支援 |
+| 裝置鎖定 | 支援 | 支援 | 支援 |
+| Auto Start | 支援 | 支援 | — |
+| FlexPuff | 支援 | 支援 | — |
+
+**只有 ILUMA i ONE 在實機上驗證過**，其餘型號走同一套協定，讀寫屬於盡力而為。「支援」表示該暫存器在實機上有回應。Smart Gesture、Pause Mode、FlexBattery、震動區塊與 Find My IQOS 都能被用戶端解析，但沒有做成控制項，因為 ILUMA i ONE 會拒絕它們（`C9/0x93`、`C9/0x8C`、`C9/0x94`、`C9/0x13`、`C0/0x89` 回應拒絕碼 2 或 259）。暫存器表、拒絕碼與影格格式見 [`PROTOCOL.md`](PROTOCOL.md)。
+
+目前只有 iPhone 版，沒有 Android 或網頁用戶端。
+
+## 系統需求
+
+- 已開啟藍牙的 iPhone，系統 **iOS 26.4 或更新**
+- 附近有一台受支援的 IQOS 裝置
+- 側載安裝需要 [SideStore](https://sidestore.io) 或 AltStore，或自備 Xcode（iOS SDK ≥ 26.4）自行建置
+
+App 會請求藍牙權限、背景下藍牙模式、通知權限（健康鎖定用）與即時動態。
 
 ## 安裝
 
-### SideStore Source
-
-在 SideStore 加入以下 source URL：
+### SideStore 來源
 
 ```text
 https://raw.githubusercontent.com/MartialBE/iqos_tool/main/apps.json
 ```
 
-目前 release 版 IPA 指向：
+把該位址加為來源，SideStore 會下載未簽章的 IPA 並用你自己的 Apple ID 簽章。目前版本：**v2.5.6（build 33）**。
 
-```text
-https://github.com/MartialBE/iqos_tool/releases/download/v1.0.4/iqos_tool-v1.0.4.ipa
+### 手動安裝
+
+1. 開啟 [Releases 頁面](https://github.com/MartialBE/iqos_tool/releases)。
+2. 下載 `.ipa` 檔案。
+3. 在 SideStore 或 AltStore 中匯入並讓它簽章。
+
+### 越獄裝置
+
+`./packaging/build_local.sh` 也會產出可交給 Sileo 或 Zebra 的 `.ipk`：預設 rootless 裝到 `/var/jb/`，`IPK_ROOTFUL=1` 則為 rootful。CI 只發佈 `.ipa`。
+
+### 從原始碼建置
+
+完整說明見 [`BUILD.md`](BUILD.md)，簡要版：
+
+```bash
+git clone https://github.com/MartialBE/iqos_tool.git
+cd iqos_tool
+open iqos_tool.xcodeproj
+
+# 用模擬器 SDK 做編譯檢查
+xcodebuild build-for-testing -project iqos_tool.xcodeproj -scheme iqos_tool \
+  -destination 'generic/platform=iOS Simulator'
+
+# 未簽章的真機建置，CI 打包成 IPA 的就是這一份
+xcodebuild -project iqos_tool.xcodeproj -scheme iqos_tool -configuration Release \
+  -sdk iphoneos -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
 ```
 
-SideStore 會下載 unsigned IPA，並使用你設定的 Apple ID 重新簽名後安裝。
+## 已知限制
 
-### 手動安裝 IPA
-
-1. 打開 GitHub Release 頁面。
-2. 下載 `.ipa` 檔案。
-3. 打開 SideStore。
-4. 匯入下載的 IPA。
-
-## 相容性說明
-
-功能是否可用取決於連線裝置型號與韌體版本。有些控制功能僅在較新的 ILUMA i 系列裝置上可用。
-
-| 功能               | 可用性             |
-| ------------------ | ------------------ |
-| 電量與狀態         | 支援裝置           |
-| 診斷資料與使用計數 | 支援裝置           |
-| 指示燈亮度         | 支援裝置           |
-| 尋找裝置           | 支援裝置           |
-| 上鎖 / 解鎖        | 支援裝置           |
-| FlexPuff           | 部分型號           |
-| Battery Mode       | 部分型號           |
-| Auto Start         | 部分型號           |
-| Smart Gesture      | 部分型號           |
-| 桌面小工具         | 此版本未隨 App 打包 |
-
-## 小工具狀態
-
-小工具擴充功能仍在專案中，但已不再打包進 App。側載版本重新簽名時所用的描述檔不包含 App Group，App 與擴充功能因此無法共用快照檔，小工具才會一直顯示 0。要重新啟用，需要帶有 `group.iqos-tool.iqos-tool` 的描述檔。
-
-## 背景行為
-
-是否真的能在背景更新或維持掛起連線，由 iOS 決定；App 只負責提出請求並處理系統給的結果。裝置連不上時所寫入的設定會排入佇列，等下次連線時套用；讀取失敗時數值維持上一次的結果，不會變成 0。
-
-## 支援版本
-
-| 版本   | 最低 iOS 版本 | Build SDK | 狀態 |
-| ------ | ------------- | --------- | ---- |
-| v2.2.0 | iOS 26.4      | iOS 26.4  | 支援 |
-| v2.1.0 | iOS 26.4      | iOS 26.4  | 支援 |
-| v2.0.0 | iOS 26.4      | iOS 26.4  | 支援 |
-| v1.0.4 | iOS 26.4      | iOS 26.4  | 支援 |
-
-## 已知問題
-
-1. 使用天數顯示數量目前可能不正確，後續版本會再修正診斷資料解析與顯示邏輯。
-2. 健康鎖定只能在 App 連得到裝置時解鎖。排定的通知就是提醒你開 App 的機制；若拒絕通知權限，鎖定會等到你下次連線才解除。
-3. 新增支數是從裝置的終身計數推算，因此在其他 App 或電腦佔用連線期間發生的使用量，會記到之後第一次讀取的時間點。
-4. 背景讀取受 iOS 限制。App 只爭取兩件事：每台裝置一組掛起連線（在 `bluetooth-central` 背景模式下，裝置變得可連線時 iOS 會喚醒 App，這時才能讀），以及一次機會性的 `BGAppRefreshTask`。兩者都不是定時器，且從多工列強制關閉 App 後都會失效；只有前景才會依間隔持續讀取。
-
-## 系統需求
-
-- 已開啟藍牙的 iPhone
-- SideStore，或用於本機開發的 Xcode
-- 附近有支援的裝置
-- iOS 26.4 或更新版本
-
-此 App 使用以下系統能力：
-
-- Bluetooth access
-- Background Bluetooth mode
+1. **只驗證了一種型號。** ILUMA i ONE 在實機上被讀取、上鎖、解鎖與寫入過，其他型號屬於盡力而為。
+2. **小工具顯示 0。** 擴充功能隨 App 一起打包，但它讀的那份快照檔目前沒有任何地方去寫。健康鎖定的即時動態是另一套機制，可以正常運作。
+3. **側載版本沒有 App Group。** SideStore 重新簽章用的描述檔不含 `group.iqos-tool.iqos-tool`，所有儲存都退回 App 自己的 defaults。資料仍然保存，只是無法與擴充功能共用；App 只記一次記錄。
+4. **被別的 App 用掉的量記到下一次讀取。** 裝置不保存每支菸彈的時間，其他 App 或電腦佔著藍牙連線時用掉的量，會落在下一次觀察上。
+5. **背景下讀取受 iOS 限制。** 待連請求與 `BGAppRefreshTask` 都只是機會，不是保證，也都不敵強制關閉。
+6. **健康鎖定要靠通知才準時。** 鎖定只能在 App 還連得到裝置時解開，排定的通知是讓 App 及時被開啟的那一步。拒絕通知權限，鎖定就會等到下次連上。
+7. **「使用天數」不採信。** 韌體對該欄位的回報並不一致，統計一律從計數推算。
 
 ## 開發
 
-打開專案：
+- 六層，單向相依：transport → codec → device actor → services → domain → SwiftUI。介面層不碰 `CoreBluetooth`，`Domain/` 不碰單例。
+- 沒有第三方相依：只用 Foundation、CoreBluetooth、WidgetKit 與 SwiftUI。
+- 只用 XCTest。單元測試掛在 App scheme 上，需要已安裝的 iOS ≥ 26.4 模擬器：
 
-```bash
-open iqos_tool.xcodeproj
-```
+  ```bash
+  xcodebuild test -project iqos_tool.xcodeproj -scheme iqos_tool \
+    -destination 'platform=iOS Simulator,name=iPhone 17' \
+    -only-testing:iqos_toolTests
+  ```
 
-建立 simulator 測試 build：
-
-```bash
-xcodebuild build-for-testing \
-  -project iqos_tool.xcodeproj \
-  -scheme iqos_tool \
-  -destination 'generic/platform=iOS Simulator'
-```
-
-建立 unsigned iPhoneOS app 以便包成 IPA：
-
-```bash
-xcodebuild \
-  -project iqos_tool.xcodeproj \
-  -scheme iqos_tool \
-  -configuration Release \
-  -sdk iphoneos \
-  -destination 'generic/platform=iOS' \
-  CODE_SIGNING_ALLOWED=NO \
-  build
-```
-
-## 專案結構
+- [`BUILD.md`](BUILD.md) 講打包、版本號與排錯；[`PROTOCOL.md`](PROTOCOL.md) 是逆向出來的 BLE 參考，改動 `IQOSClient/` 時同步更新。
 
 ```text
 .
-├── apps.json
-├── iqos_tool.xcodeproj
 ├── iqos_tool/
-│   ├── ContentView.swift
-│   ├── TodayUsageStore.swift
-│   ├── iqos_toolApp.swift
-│   ├── IQOSClient/
-│   ├── en.lproj/
-│   └── zh-Hant.lproj/
-├── iqos_tool_widget/
-│   ├── iqos_tool_widget.swift
-│   ├── en.lproj/
-│   └── zh-Hant.lproj/
-├── iqos_toolTests/
-└── iqos_toolUITests/
+│   ├── App/             # 合規確認、分頁外殼
+│   ├── IQOSClient/      # 傳輸、影格編解碼、暫存器表、模型
+│   ├── Domain/          # 帳本、查詢、週期、重試排程、備份
+│   ├── Services/        # 裝置管理器、各類儲存、健康鎖定、背景下重新整理
+│   ├── Features/        # 裝置、統計、報表、設定
+│   ├── Design/          # 卡片外觀與設計 token
+│   └── {en,zh-Hans,zh-Hant}.lproj/
+├── Shared/              # 合計與金額格式化，與擴充功能共用
+├── iqos_tool_widget/    # 用量小工具與健康鎖定即時動態
+├── iqos_toolTests/      # 單元測試
+├── iqos_toolUITests/
+└── packaging/           # .ipa / .ipk 打包腳本
 ```
 
-## 上游來源
+## 致謝
 
-本專案源自並參考以下專案的研究與 protocol 行為：
-
-- [`hauntedfail/iqos_cli`](https://github.com/hauntedfail/iqos_cli)
+- [`jonas7414/iqos_tool_ios_app`](https://github.com/jonas7414/iqos_tool_ios_app)：本儲存庫所 fork 的上游 iOS App
+- [`hauntedfail/iqos_cli`](https://github.com/hauntedfail/iqos_cli)：協定研究的最初來源
 - [`hauntedfail/iqos`](https://github.com/hauntedfail/iqos)
 
-## 法律與安全聲明
+## 免責聲明
 
-IQ Tool 僅供教育與研究用途。
-
-App 內包含首次啟動合規確認。本 App 不意圖提供給當地法律禁止的地區或情境使用。使用者需自行遵守所在地法律與裝置使用條款。
-
-IQOS、裝置名稱、商標與相關智慧財產權均歸 Philip Morris International 與其權利人所有。
+IQ Tool 僅供教育與研究用途。App 內含首次啟動的合規確認，不意圖提供給當地法律禁止的地區或情境使用；使用者需自行遵守所在地法律與裝置使用條款。IQOS、裝置名稱、商標與相關智慧財產權均歸 Philip Morris International 與其權利人所有。
 
 ## 授權
 
-散布 binary 或修改版本前，請先確認上游專案授權。本專案參考 GPL 授權上游專案的 protocol 行為，因此重新散布時可能有相應授權義務。
+本儲存庫與上游儲存庫都沒有附授權檔，因此預設不授予任何授權，權利歸各作者所有。本專案的協定行為來自上面列出的 GPL 授權上游專案，重新散佈時可能帶有相應義務。若要散佈修改版，請先與上游溝通。

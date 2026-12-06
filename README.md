@@ -1,200 +1,272 @@
 # IQ Tool
 
-English | [繁體中文](README.zh-Hant.md)
+English | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-<div align="center">
+[![iOS 26.4+](https://img.shields.io/badge/iOS-26.4%2B-black?logo=apple&logoColor=white)](https://developer.apple.com/ios/)
+[![Latest release](https://img.shields.io/github/v/release/MartialBE/iqos_tool)](https://github.com/MartialBE/iqos_tool/releases)
+[![SideStore source](https://img.shields.io/badge/SideStore-source-7B2CBF)](https://raw.githubusercontent.com/MartialBE/iqos_tool/main/apps.json)
 
-[![Swift](https://img.shields.io/badge/Swift-5-orange?style=for-the-badge&logo=swift&logoColor=white)](https://www.swift.org/)
-[![Platform](https://img.shields.io/badge/Platform-iOS-black?style=for-the-badge&logo=apple&logoColor=white)](https://developer.apple.com/ios/)
-[![Bluetooth](https://img.shields.io/badge/Bluetooth-CoreBluetooth-0082FC?style=for-the-badge&logo=bluetooth&logoColor=white)](https://developer.apple.com/documentation/corebluetooth)
-[![SideStore](https://img.shields.io/badge/SideStore-Source-7B2CBF?style=for-the-badge&logo=ios&logoColor=white)](https://raw.githubusercontent.com/MartialBE/iqos_tool/main/apps.json)
+IQ Tool is an iOS app for IQOS ILUMA devices. It connects over Bluetooth Low Energy, reads what the
+firmware answers with — model, serial number, firmware, battery, lifetime counters, lock state —
+and turns those counters into a per-device usage ledger: sticks, puffs, heating time and money,
+with statistics, a shareable report card and an optional health lock. It is built for educational
+and research use.
 
-</div>
+> **This is a fork.** Upstream is
+> [`jonas7414/iqos_tool_ios_app`](https://github.com/jonas7414/iqos_tool_ios_app); this fork is
+> maintained at [`MartialBE/iqos_tool`](https://github.com/MartialBE/iqos_tool). The fork reworks
+> the interface, the usage ledger, the background read path and the Bluetooth client. Releases and
+> the SideStore source are published from here, so file fork-specific bugs here rather than
+> upstream.
 
-IQ Tool is an iOS utility for educational and research use. It connects to supported IQOS-family devices over Bluetooth, shows device information, tracks usage history, and exposes supported device controls.
+> Not affiliated with, endorsed by, or sponsored by Philip Morris International. IQOS and related
+> marks belong to Philip Morris International and their respective owners.
 
-This app is inspired by and derived from the device-control research in [`hauntedfail/iqos_cli`](https://github.com/hauntedfail/iqos_cli). The iOS app reimplements the workflow with a touch-first interface.
+## Screenshots
 
-> This project is not affiliated with, endorsed by, or sponsored by Philip Morris International. IQOS and related marks belong to Philip Morris International and their respective owners.
+<table>
+  <tr>
+    <td><img src="docs/screenshots/en/devices.png" width="330" alt="Device list"></td>
+    <td><img src="docs/screenshots/en/device.png" width="330" alt="Device detail"></td>
+  </tr>
+  <tr>
+    <td>Paired devices: battery, usage today, and a health lock that is running.</td>
+    <td>Device detail: what was read, the settings, the lock and the lifetime counters.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/en/stats.png" width="330" alt="Statistics"></td>
+    <td><img src="docs/screenshots/en/report.png" width="330" alt="Report"></td>
+  </tr>
+  <tr>
+    <td>One month across three devices: totals, a bar per day, the comparison, early releases.</td>
+    <td>The report card, rendered as one image for the share sheet.</td>
+  </tr>
+</table>
 
 ## Features
 
-- Scan nearby devices and connect to known devices, several at once, each with a name you choose.
-- See each device's own lifetime totals — sticks, puffs and heating hours since it was made — in the device detail and in the statistics.
-- View device name, model, connection status, battery level, signal strength, serial number, firmware, product number and temperature.
-- Read firmware version, product number, total usage count, days used, voltage, and diagnostics.
-- Track usage as a per-device ledger: sticks, puffs, heating time and cost per hour, day, week and year.
-- Switch the statistics page between aggregations and between sticks, puffs, heating time and money, with a heat map, bars, trend, average puffs per stick and daily heating average.
-- Build a report for a week, a month or a year and export it as one shareable image, at phone width and in the current light or dark appearance: one big number, one verdict, a day strip, what it cost, and the health lock rule when it is on.
-- Read the chart by touching it: a tooltip follows the finger and the numbers stay below after you let go, split by device when several are selected.
-- Drill into a read log that lists every observation with the actual time the app made it.
-- Automatically search for known devices when the app opens, then refresh data after connecting.
-- Configure data refresh interval, background refresh, background scan, and auto search.
-- Set a health lock: after a new stick is detected, the device stays locked for as long as a lock period is set.
-- Read every known device on a timer while the app is open, and the saved log keeps the history of what happened across launches.
-- Export the recorded usage, paired devices and settings to one JSON file, and import it on another phone — merged into what is there, or replacing it.
-- Supported device controls:
-  - Indicator light brightness
-  - Battery mode: Performance / Eco
-  - Pause mode
-  - FlexPuff
-  - Auto Start
-  - Smart Gesture
-  - Vibration settings
-  - Lock / unlock
-  - Find device
-- Switch between light, dark, or system appearance.
-- Turn debug logging on or off, and export the diagnostics as one text file.
-- Built-in English and Traditional Chinese interface.
+### Devices
 
-## Installation
+- Scan, pair and rename several devices at once.
+- A card per device with battery, model, serial number, reachability and usage today.
+- Lifetime counters read from the device, shown apart from the growth the app has observed since
+  pairing.
+- A device out of range is reported as out of range; values stay at the last read and reconnection
+  backs off instead of retrying on every advertisement.
 
-### SideStore Source
+### Usage ledger
 
-Add this source URL in SideStore:
+The firmware reports lifetime totals only and keeps no per-day history, so the ledger is built by
+differencing:
+
+- Every successful read becomes an observation with its real timestamp, listed newest first in
+  **Read log**.
+- Growth is folded into the hour it was observed in, then summed into day, week, month and year.
+- Sticks, puffs and heating seconds are always recorded. Money starts once a pack price is set;
+  earlier days are re-priced on request.
+- A counter that goes backwards means the device was reset, so the baseline is rebased rather than
+  recording a negative day.
+
+### Statistics
+
+- Day, week, month, year, a custom range, or all time — read as sticks, puffs, heating time or
+  money, with the comparison against the previous period.
+- Stacked bar chart, one colour per device, with a touch tooltip and the touched day left in a strip
+  underneath.
+- Heatmap of hours and weekdays, plus a rhythm card: streak, busiest day, first and last stick,
+  puffs per stick, and how often a health lock was released early.
+- A device picker to scope everything to one device or all of them.
+
+### Report
+
+- Week, month or year, rendered as one image at phone width: the headline number, the verdict
+  against the previous period, a day strip, the cost, the per-device split and the health-lock
+  rule.
+- Drawn in the current light or dark appearance and shared through the system share sheet.
+
+### Health lock
+
+- Optional. When a read observes a new stick, the app locks the device and unlocks it once the
+  window you set has passed.
+- While a lock is running, the Lock Screen and the Dynamic Island show a live activity covering
+  every lock the app holds, and a notification fires when the device can be picked up again.
+- Lock length is capped, a lock can be released by hand, and one whose window already closed is
+  never applied afterwards. Early releases are logged and counted in the statistics.
+
+### Background reads
+
+- iOS decides when a background refresh happens. The app registers a pending connection per device,
+  so `bluetooth-central` wakes it when a device becomes reachable — the only moment its counters can
+  be read — with one opportunistic `BGAppRefreshTask` as a fallback. Background refresh can be
+  switched off per device.
+- Neither is a timer, and both are dropped if the app is force-quit from the app switcher. Only the
+  foreground interval runs on a clock.
+- An IQOS turns its radio off until it is picked up or its button is pressed. In the foreground the
+  app scans for known devices, connects as soon as one advertises, and releases the link
+  afterwards.
+
+### Settings
+
+Only the controls the connected model answers for are shown. On ILUMA i ONE:
+
+| Control | Effect |
+| --- | --- |
+| Indicator light | Brightness of the status light, 0–100 % in 5 % steps |
+| Auto Start | Starts heating when a stick is inserted |
+| FlexPuff | Extra puffs from FlexPuff sticks |
+| Device lock | Keeps the heater locked until it is unlocked again |
+
+Every write is verified rather than assumed: the app reads the type-0 verdict, then reads the value
+back, and reports a rejection instead of showing a switch that moved. A write made while the device
+cannot be reached is queued and applied on the next connection.
+
+### Backup and logs
+
+- The ledger, paired devices and settings export to one JSON file and import on another phone,
+  either merged or replacing.
+- Debug logging can be turned on and the diagnostics exported as a text file. Entries survive
+  relaunches, so a "it never connects" report can be answered the next morning.
+
+## Compatibility
+
+| | ILUMA i ONE | Other ILUMA i | ILUMA / ILUMA PRIME |
+| --- | --- | --- | --- |
+| Battery, status, diagnostics, lifetime counters | Yes | Yes | Yes |
+| Indicator light brightness | Yes | Yes | Yes |
+| Device lock | Yes | Yes | Yes |
+| Auto Start | Yes | Yes | — |
+| FlexPuff | Yes | Yes | — |
+
+**ILUMA i ONE is the only model tested on hardware**; every other row is the same protocol, read
+and written best-effort. "Yes" means the register answered on a real device. Smart Gesture, Pause
+Mode, FlexBattery, the vibration block and Find My IQOS are decoded by the client but not exposed as
+controls, because ILUMA i ONE rejects them (`C9/0x93`, `C9/0x8C`, `C9/0x94`, `C9/0x13`, `C0/0x89`
+answer with rejection 2 or 259). See [`PROTOCOL.md`](PROTOCOL.md) for the register map, refusal codes
+and reply framing.
+
+There is no Android or web client; the app is iPhone-only.
+
+## Requirements
+
+- An iPhone with Bluetooth on, running **iOS 26.4 or later**
+- A supported IQOS device nearby
+- [SideStore](https://sidestore.io) or AltStore for a sideloaded install, or Xcode with an iOS SDK
+  ≥ 26.4 to build it yourself
+
+The app requests Bluetooth access, the background Bluetooth mode, notification permission (for the
+health lock) and Live Activities.
+
+## Install
+
+### SideStore source
 
 ```text
 https://raw.githubusercontent.com/MartialBE/iqos_tool/main/apps.json
 ```
 
-The current release points to:
+Add the URL as a source. SideStore downloads the unsigned IPA and signs it with your own Apple ID.
+Current release: **v2.5.6 (build 33)**.
 
-```text
-https://github.com/MartialBE/iqos_tool/releases/download/v1.0.4/iqos_tool-v1.0.4.ipa
+### From a release
+
+1. Open the [releases page](https://github.com/MartialBE/iqos_tool/releases).
+2. Download the `.ipa` asset.
+3. Import it in SideStore or AltStore and let it sign.
+
+### Jailbroken
+
+`./packaging/build_local.sh` also produces a `.ipk` for Sileo or Zebra — rootless into `/var/jb/`
+by default, rootful with `IPK_ROOTFUL=1`. CI publishes the `.ipa` only.
+
+### From source
+
+The full guide is in [`BUILD.md`](BUILD.md). The short version:
+
+```bash
+git clone https://github.com/MartialBE/iqos_tool.git
+cd iqos_tool
+open iqos_tool.xcodeproj
+
+# compile check against the simulator SDK
+xcodebuild build-for-testing -project iqos_tool.xcodeproj -scheme iqos_tool \
+  -destination 'generic/platform=iOS Simulator'
+
+# unsigned device build, the same one CI packages into the IPA
+xcodebuild -project iqos_tool.xcodeproj -scheme iqos_tool -configuration Release \
+  -sdk iphoneos -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
 ```
 
-SideStore will download the unsigned IPA and sign it with your configured Apple ID.
+## Known limitations
 
-### Manual IPA Install
-
-1. Open the GitHub release page.
-2. Download the `.ipa` asset.
-3. Open SideStore.
-4. Import the downloaded IPA.
-
-## Compatibility Notes
-
-Feature support depends on the connected device model and firmware. Some controls are only available on newer ILUMA i-family devices.
-
-| Feature                        | Availability                |
-| ------------------------------ | --------------------------- |
-| Battery and status             | Supported devices           |
-| Diagnostics and usage counters | Supported devices           |
-| Indicator light brightness     | Supported devices           |
-| Find device                    | Supported devices           |
-| Lock / unlock                  | Supported devices           |
-| FlexPuff                       | Selected models             |
-| Battery mode                   | Selected models             |
-| Auto Start                     | Selected models             |
-| Smart Gesture                  | Selected models             |
-| Widgets                        | Not shipped in this release |
-
-## Widget Status
-
-The widget extension is still in the project but is no longer built into the app. Sideloaded builds are re-signed with a provisioning profile that does not carry the App Group, so the app and the extension cannot share the snapshot file and the widget showed zeros. Re-enabling it needs a profile with `group.iqos-tool.iqos-tool`.
-
-## Background Behaviour
-
-iOS decides whether a background refresh or a suspended Bluetooth connection ever runs; the app asks and handles whatever it is given. A setting written while the device cannot be reached is queued and applied the next time the app connects, and reads that fail stay at their last known value instead of becoming zero.
-
-## Support Matrix
-
-| Version | Minimum iOS | Build SDK | Status |
-| ------- | ----------- | --------- | ------ |
-| v2.2.0  | iOS 26.4    | iOS 26.4  | Supported |
-| v2.1.0  | iOS 26.4    | iOS 26.4  | Supported |
-| v2.0.0  | iOS 26.4    | iOS 26.4  | Supported |
-| v1.0.4  | iOS 26.4    | iOS 26.4  | Supported |
-
-## Known Issues
-
-1. The displayed days-used count may be incorrect. A future release will revisit the diagnostics parsing and display logic.
-2. The health lock can only unlock the device while the app can reach it. The scheduled notification is what gets the app opened in time, so deny notification permission and the lock will wait for your next connection instead.
-3. A new stick is detected from the device's lifetime counters, so consumption that happens while another app or a computer holds the connection is attributed to the first read afterwards.
-4. Reading in the background is bounded by iOS. The app asks for two things: a pending connection per device (with the `bluetooth-central` background mode, iOS wakes the app when the device becomes reachable — that is when it gets read) and an opportunistic `BGAppRefreshTask`. Neither is a timer, both are cancelled if the app is force-quit from the app switcher, and only the foreground reads on a schedule.
-
-## Requirements
-
-- iPhone with Bluetooth enabled
-- SideStore for sideload installation, or Xcode for local development
-- A supported nearby device
-- iOS 26.4 or later
-
-The app uses these system capabilities:
-
-- Bluetooth access
-- Background Bluetooth mode
+1. **One model is verified.** ILUMA i ONE has been read, locked, unlocked and written to on
+   hardware. Everything else is best-effort.
+2. **The widget renders zeros.** The extension ships with the app and reads a snapshot file that
+   nothing writes yet. The health-lock live activity is separate and does work.
+3. **Sideloaded builds have no App Group.** SideStore re-signs the app with a profile that does not
+   carry `group.iqos-tool.iqos-tool`, so every store falls back to the app's own defaults. Data
+   persists, but it cannot be shared with the widget. The app logs this once.
+4. **Usage by another app is attributed to the next read.** The device keeps no per-stick times, so
+   sticks consumed while a different app or a computer held the link land on the next observation.
+5. **Background reading is bounded by iOS.** Pending connections and `BGAppRefreshTask` are chances,
+   not guarantees, and neither survives a force-quit.
+6. **The health lock needs notifications to be punctual.** A lock only unlocks while the app can
+   reach the device; the scheduled notification is what gets the app opened in time. Deny
+   notification permission and the lock waits for your next connection.
+7. **"Days used" from the firmware is not trusted.** Reporting for that field is inconsistent, so
+   the statistics screen derives everything from counters.
 
 ## Development
 
-The full guide — prerequisites, every build command, version bumping, artifact packaging and
-troubleshooting — is in [BUILD.md](BUILD.md). The short version:
+- Six layers, one direction: transport → codec → device actor → services → domain → SwiftUI. The UI
+  never touches `CoreBluetooth`, and `Domain/` never reaches for a singleton.
+- No third-party dependencies: Foundation, CoreBluetooth, WidgetKit and SwiftUI only.
+- XCTest only. The unit suite rides the app scheme and needs an installed iOS ≥ 26.4 simulator:
 
-Open the project:
+  ```bash
+  xcodebuild test -project iqos_tool.xcodeproj -scheme iqos_tool \
+    -destination 'platform=iOS Simulator,name=iPhone 17' \
+    -only-testing:iqos_toolTests
+  ```
 
-```bash
-open iqos_tool.xcodeproj
-```
-
-Build for simulator:
-
-```bash
-xcodebuild build-for-testing \
-  -project iqos_tool.xcodeproj \
-  -scheme iqos_tool \
-  -destination 'generic/platform=iOS Simulator'
-```
-
-Build an unsigned iPhoneOS app for IPA packaging:
-
-```bash
-xcodebuild \
-  -project iqos_tool.xcodeproj \
-  -scheme iqos_tool \
-  -configuration Release \
-  -sdk iphoneos \
-  -destination 'generic/platform=iOS' \
-  CODE_SIGNING_ALLOWED=NO \
-  build
-```
-
-## Project Structure
+- [`BUILD.md`](BUILD.md) covers packaging, version bumping and troubleshooting.
+  [`PROTOCOL.md`](PROTOCOL.md) is the reverse-engineered BLE reference; update it with any change
+  under `IQOSClient/`.
 
 ```text
 .
-├── apps.json
-├── iqos_tool.xcodeproj
-├── Shared/              # ledger totals, money formatting, widget snapshot
 ├── iqos_tool/
-│   ├── App/             # compliance gate, root navigation
-│   ├── Design/          # Liquid Glass design system
-│   ├── Domain/          # ledger, queries, totals, store
+│   ├── App/             # compliance gate, tab shell
+│   ├── IQOSClient/      # transport, frame codec, register map, models
+│   ├── Domain/          # ledger, queries, periods, retry schedule, backup
+│   ├── Services/        # device manager, stores, health lock, background refresh
 │   ├── Features/        # devices, stats, report, settings
-│   ├── IQOSClient/      # protocol, transport, CoreBluetooth client
-│   ├── Services/        # device manager, stores, notifications, background
-│   ├── en.lproj/
-│   ├── zh-Hans.lproj/
-│   └── zh-Hant.lproj/
-├── iqos_tool_widget/
-├── iqos_toolTests/
-└── iqos_toolUITests/
+│   ├── Design/          # card chrome and tokens
+│   └── {en,zh-Hans,zh-Hant}.lproj/
+├── Shared/              # totals and money formatting, shared with the widget
+├── iqos_tool_widget/    # usage widget and the health-lock live activity
+├── iqos_toolTests/      # unit suite
+├── iqos_toolUITests/
+└── packaging/           # .ipa / .ipk producer
 ```
 
-## Upstream Credit
+## Credits
 
-This project originates from research and protocol behavior in:
-
-- [`hauntedfail/iqos_cli`](https://github.com/hauntedfail/iqos_cli)
+- [`jonas7414/iqos_tool_ios_app`](https://github.com/jonas7414/iqos_tool_ios_app) — the upstream
+  iOS app this repository forks
+- [`hauntedfail/iqos_cli`](https://github.com/hauntedfail/iqos_cli) — the original device-control
+  research the protocol work follows
 - [`hauntedfail/iqos`](https://github.com/hauntedfail/iqos)
 
-## Legal and Safety Notice
+## Disclaimer
 
-IQ Tool is provided for educational and research purposes only.
-
-The app includes a first-run compliance gate. It is not intended for use where prohibited by local law. Users are responsible for following applicable laws and device terms in their region.
-
-All actual rights related to IQOS, device names, trademarks, and related intellectual property belong to Philip Morris International and their respective owners.
+IQ Tool is provided for educational and research purposes only. It ships a first-run compliance
+gate and is not intended for use where local law prohibits it; you are responsible for the laws and
+device terms that apply in your region. All IQOS names, device names, trademarks and related
+intellectual property belong to Philip Morris International and their respective owners.
 
 ## License
 
-Review the upstream licenses before distributing binaries or modified versions. This repository references behavior from GPL-licensed upstream projects, so redistribution may have license obligations.
+Neither this repository nor the upstream repository ships a license file, so no license is granted
+by default and all rights stay with the respective authors. Behaviour documented here was derived
+from the GPL-licensed upstream projects above, which may carry obligations on redistribution. If you
+want to distribute a modified build, raise it with upstream first.
