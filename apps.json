@@ -15,6 +15,14 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.5.6",
+          "buildVersion": "33",
+          "date": "2026-12-06",
+          "localizedDescription": "A device that stopped connecting now recovers on its own. A Bluetooth cancel whose disconnect callback never arrives leaves the connection stuck in a state the app refused to retry from, so one lost callback made that device unreachable until the app was restarted - which is what two devices did in the last diagnostics; the cancel is now re-issued, and the cached handle thrown away if the system will not let go of it. An armed background connect that never delivered is now forgotten instead of being adopted by every read, and toggling Bluetooth releases everything the old stack held. The app also stops starting a second read for a device that already has one queued: it waits for the pass rather than opening a competing connection, which is what produced connection storms. A health lock that had expired is unlocked before the counters are read instead of after, so one failed read no longer costs another day of a lock that was due to lift, and the wait between reads is now paced per device. Every pending wait - a reply, a write acknowledgement, a characteristic read - belongs to the attempt that made it, so a timeout for one command can no longer fail the command that replaced it. The battery voltage read is gone: that register does not report a cell voltage on this firmware and cost a five second timeout inside the few seconds a device is awake.",
+          "size": 3262478,
+          "minOSVersion": "26.4"
+        },
+        {
           "version": "2.5.5",
           "buildVersion": "32",
           "date": "2026-12-05",
