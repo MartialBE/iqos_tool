@@ -127,13 +127,17 @@ struct StatsRange: Equatable, Sendable {
     /// True while the period after this one is today's period or earlier. The old
     /// check used `<`, which disabled the button as soon as the next period *was*
     /// today — standing on yesterday, forward was dead.
-    var canStepForward: Bool {
-        let calendar = Calendar.current
+    ///
+    /// The clock and calendar are parameters because this decides a button: read from
+    /// `Date()` and `Calendar.current` it disagrees with the range it is asked about,
+    /// which was built from explicit ones. A view standing on a period near a day
+    /// boundary enabled or disabled "next" depending on the device's time zone.
+    func canStepForward(now: Date = Date(), calendar: Calendar = .current) -> Bool {
         guard let component = period.stepComponent,
               let next = calendar.date(byAdding: component, value: 1, to: interval.start) else {
             return false
         }
         guard let nextInterval = calendar.dateInterval(of: component, for: next) else { return false }
-        return nextInterval.start <= calendar.startOfDay(for: Date())
+        return nextInterval.start <= calendar.startOfDay(for: now)
     }
 }

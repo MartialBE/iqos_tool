@@ -28,9 +28,12 @@ final class HealthLockCountdownTests: XCTestCase {
 
     /// A lock whose window passed must not be shown as if it were still running.
     func testExpiredStateReportsNothingRemaining() {
-        let state = HealthLockState(deviceID: "A", lockedAt: base, unlocksAt: base.addingTimeInterval(60), isApplied: true)
+        let deadline = base.addingTimeInterval(60)
+        let state = HealthLockState(deviceID: "A", lockedAt: base, unlocksAt: deadline, isApplied: true)
         XCTAssertEqual(state.remaining(now: base), 60)
-        XCTAssertEqual(state.remaining(now: base.addingTimeInterval(90)), 0)
-        XCTAssertTrue(state.isExpired)
+        XCTAssertFalse(state.isExpired(now: base), "still running at its own start")
+        XCTAssertEqual(state.remaining(now: deadline), 0)
+        XCTAssertTrue(state.isExpired(now: deadline), "a window that ended is over")
+        XCTAssertTrue(state.isExpired(now: base.addingTimeInterval(90)))
     }
 }

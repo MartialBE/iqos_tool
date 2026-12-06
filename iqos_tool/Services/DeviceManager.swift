@@ -430,7 +430,7 @@ final class DeviceManager: ObservableObject {
                 live.isBusy = false
                 live.lastError = nil
                 live.healthLockDeadline = healthLockStore.state(for: id)
-                    .flatMap { $0.isExpired ? nil : $0.unlocksAt }
+                    .flatMap { $0.isExpired() ? nil : $0.unlocksAt }
             }
             let elapsed = String(format: "%.1fs", Date().timeIntervalSince(started))
             if mode == .counters {
@@ -576,7 +576,7 @@ final class DeviceManager: ObservableObject {
     func releaseHealthLock(for id: String) {
         let state = healthLockStore.state(for: id)
         healthLockStore.remove(deviceID: id)
-        if let state, !state.isExpired {
+        if let state, !state.isExpired() {
             let releasedEarlyBy = state.unlocksAt.timeIntervalSinceNow
             if let known = knownDevices.first(where: { $0.id == id }) {
                 ledger.recordEarlyUnlock(
@@ -596,7 +596,7 @@ final class DeviceManager: ObservableObject {
         HealthLockNotifier.cancel(deviceID: id)
         // One activity carries every lock, so a release redraws it with what is left - and
         // when nothing is left it has to be ended here: `sync` deliberately never ends one.
-        if healthLockStore.all().contains(where: { !$0.isExpired }) {
+        if healthLockStore.all().contains(where: { !$0.isExpired() }) {
             syncHealthLockActivity()
         } else {
             HealthLockActivities.end()
@@ -612,7 +612,7 @@ final class DeviceManager: ObservableObject {
     private func syncHealthLockActivity() {
         #if os(iOS)
         let locks = healthLockStore.all()
-            .filter { !$0.isExpired }
+            .filter { !$0.isExpired() }
             .map { state in
                 HealthLockAttributes.Lock(
                     deviceID: state.deviceID,
@@ -630,7 +630,7 @@ final class DeviceManager: ObservableObject {
     /// The island goes when the last lock does, not when a read happens to see none.
     private func endHealthLockActivityIfUnlocked() {
         #if os(iOS)
-        guard !healthLockStore.all().contains(where: { !$0.isExpired }) else { return }
+        guard !healthLockStore.all().contains(where: { !$0.isExpired() }) else { return }
         HealthLockActivities.end()
         #endif
     }
@@ -810,7 +810,7 @@ final class DeviceManager: ObservableObject {
     ///   the rest of the pass has nothing left to talk to.
     @discardableResult
     private func unlockExpiredHealthLock(for known: KnownDevice, device: IQOSDevice) async -> Bool {
-        guard let state = healthLockStore.state(for: known.id), state.isExpired else { return false }
+        guard let state = healthLockStore.state(for: known.id), state.isExpired() else { return false }
         do {
             try await device.unlock()
         } catch {
@@ -843,7 +843,7 @@ final class DeviceManager: ObservableObject {
     /// Apply a health lock that is due: the device was used past its allowance.
     private func enforceHealthLock(for known: KnownDevice, device: IQOSDevice) async {
         guard let state = healthLockStore.state(for: known.id),
-              !state.isExpired, !state.isApplied else { return }
+              !state.isExpired(), !state.isApplied else { return }
         do {
             try await device.lock()
         } catch {
@@ -1301,7 +1301,7 @@ final class DeviceManager: ObservableObject {
                 status.healthLockDeadline = lock.unlocksAt
                 // A lock this app applied is still on the device, so the row has to say so
                 // before the first read rather than after it.
-                if lock.isApplied, !lock.isExpired {
+                if lock.isApplied, !lock.isExpired() {
                     status.isLocked = true
                 }
             }

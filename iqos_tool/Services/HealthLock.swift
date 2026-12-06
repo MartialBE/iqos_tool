@@ -8,7 +8,14 @@ struct HealthLockState: Codable, Equatable, Sendable {
     /// False while the lock only exists on paper (the device was unreachable).
     var isApplied: Bool
 
-    var isExpired: Bool { Date() >= unlocksAt }
+    /// Whether the window has passed.
+    ///
+    /// The clock is a parameter for the same reason `remaining(now:)` takes one: a
+    /// property that reads `Date()` cannot be pinned to a fixed instant, so its test had
+    /// to be written against whatever today happened to be and started failing on its own.
+    func isExpired(now: Date = Date()) -> Bool {
+        now >= unlocksAt
+    }
 
     func remaining(now: Date = Date()) -> TimeInterval {
         max(unlocksAt.timeIntervalSince(now), 0)

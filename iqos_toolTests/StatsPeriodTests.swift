@@ -52,10 +52,15 @@ final class StatsPeriodTests: XCTestCase {
     func testLifetimeNeedsAtLeastOneRecord() {
         XCTAssertNil(make(.all), "no records means no range")
 
+        // Two reads, not one: the first only establishes the baseline, and a device with
+        // a baseline and no diffed day has nothing to draw a lifetime from.
         var ledger = UsageLedger.empty
         ledger.record(counters: LifetimeCounters(sticks: 5, puffs: 50, heatingSeconds: 300),
                       id: "A", name: "A", model: .ilumaIOne, pricePerStick: nil,
                       date: date(1), calendar: calendar)
+        ledger.record(counters: LifetimeCounters(sticks: 6, puffs: 60, heatingSeconds: 360),
+                      id: "A", name: "A", model: .ilumaIOne, pricePerStick: nil,
+                      date: date(2), calendar: calendar)
         let all = make(.all, ledger: ledger)
         XCTAssertNotNil(all)
         XCTAssertFalse(all?.period.hasChart ?? true)
@@ -66,7 +71,9 @@ final class StatsPeriodTests: XCTestCase {
         let back = week?.stepped(by: -1, now: date(20), calendar: calendar)
         XCTAssertEqual(back?.interval.end, week?.interval.start)
 
-        let forward = week?.stepped(by: 1, now: date(20), calendar: calendar)
+        // Standing on the week of the 6th while today is the 6th: the next whole week has
+        // not started yet, so there is nowhere forward to go.
+        let forward = week?.stepped(by: 1, now: date(6), calendar: calendar)
         XCTAssertEqual(forward?.interval, week?.interval, "cannot step into the future")
     }
 
@@ -79,7 +86,7 @@ final class StatsPeriodTests: XCTestCase {
                                           ledger: ledger, now: date(20), calendar: calendar) else {
             return XCTFail("yesterday is a valid day")
         }
-        XCTAssertTrue(range.canStepForward)
+        XCTAssertTrue(range.canStepForward(now: date(20), calendar: calendar))
 
         let forward = range.stepped(by: 1, now: date(20), calendar: calendar)
         XCTAssertEqual(calendar.startOfDay(for: forward.interval.start), calendar.startOfDay(for: date(20)))
@@ -92,6 +99,6 @@ final class StatsPeriodTests: XCTestCase {
                                           ledger: ledger, now: date(20), calendar: calendar) else {
             return XCTFail("today is a valid day")
         }
-        XCTAssertFalse(range.canStepForward)
+        XCTAssertFalse(range.canStepForward(now: date(20), calendar: calendar))
     }
 }

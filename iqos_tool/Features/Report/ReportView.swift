@@ -90,7 +90,7 @@ struct ReportView: View {
                     }
                     .buttonStyle(.bordered)
                     .buttonBorderShape(.circle)
-                    .disabled(!(range?.canStepForward ?? false))
+                    .disabled(!(range?.canStepForward() ?? false))
                     .accessibilityLabel("Next")
                 }
 
