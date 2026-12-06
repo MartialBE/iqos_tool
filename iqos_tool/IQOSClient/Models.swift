@@ -178,7 +178,6 @@ public struct IQOSDiagnosticData: Codable, Equatable, Sendable {
     /// Accumulated heating time, in seconds, over the device's lifetime.
     public var usageSeconds: UInt32?
     public var daysUsed: UInt16?
-    public var batteryVoltage: Float?
     public var temperature: Float?
 
     public init(
@@ -186,14 +185,12 @@ public struct IQOSDiagnosticData: Codable, Equatable, Sendable {
         totalPuffs: UInt32? = nil,
         usageSeconds: UInt32? = nil,
         daysUsed: UInt16? = nil,
-        batteryVoltage: Float? = nil,
         temperature: Float? = nil
     ) {
         self.totalSticks = totalSticks
         self.totalPuffs = totalPuffs
         self.usageSeconds = usageSeconds
         self.daysUsed = daysUsed
-        self.batteryVoltage = batteryVoltage
         self.temperature = temperature
     }
 
@@ -236,7 +233,6 @@ public struct IQOSDeviceStatus: Equatable, Sendable {
     public var stickFirmware: IQOSFirmwareVersion
     public var holderProductNumber: String?
     public var holderFirmware: IQOSFirmwareVersion?
-    public var batteryVoltage: Float?
 
     public init(
         model: IQOSDeviceModel,
@@ -244,8 +240,7 @@ public struct IQOSDeviceStatus: Equatable, Sendable {
         productNumber: String,
         stickFirmware: IQOSFirmwareVersion,
         holderProductNumber: String? = nil,
-        holderFirmware: IQOSFirmwareVersion? = nil,
-        batteryVoltage: Float? = nil
+        holderFirmware: IQOSFirmwareVersion? = nil
     ) {
         self.model = model
         self.deviceInfo = deviceInfo
@@ -253,6 +248,5 @@ public struct IQOSDeviceStatus: Equatable, Sendable {
         self.stickFirmware = stickFirmware
         self.holderProductNumber = holderProductNumber
         self.holderFirmware = holderFirmware
-        self.batteryVoltage = batteryVoltage
     }
 }

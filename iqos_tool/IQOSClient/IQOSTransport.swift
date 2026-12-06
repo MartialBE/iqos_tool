@@ -418,11 +418,10 @@ public actor IQOSDevice {
         )
     }
 
-    public func readBatteryVoltage() async throws -> Float {
-        try IQOSProtocolParser.voltage(
-            from: await request(IQOSProtocol.voltageRegister)
-        )
-    }
+    // Deliberately no `readBatteryVoltage`. `C9/0x83` is not a cell voltage on this
+    // firmware (see `PROTOCOL.md`), so the read cost a full timeout inside the one
+    // window that matters - the few seconds the device is awake - for a number nothing
+    // displays. Battery level comes from the GATT characteristic.
 
     public func readDeviceStatus() async throws -> IQOSDeviceStatus {
         let productNumber = try await readProductNumber(kind: .stick)
@@ -435,16 +434,13 @@ public actor IQOSDevice {
             holderFirmware = try? await readFirmwareVersion(kind: .holder)
         }
 
-        let voltage = try? await readBatteryVoltage()
-
         return IQOSDeviceStatus(
             model: transport.model,
             deviceInfo: transport.deviceInfo,
             productNumber: productNumber,
             stickFirmware: stickFirmware,
             holderProductNumber: holderProductNumber,
-            holderFirmware: holderFirmware,
-            batteryVoltage: voltage
+            holderFirmware: holderFirmware
         )
     }
 

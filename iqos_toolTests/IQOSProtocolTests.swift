@@ -92,12 +92,7 @@ final class IQOSProtocolTests: XCTestCase {
 
     // MARK: - Scalars
 
-    func testParsesVoltageAndTemperature() throws {
-        XCTAssertEqual(
-            try IQOSProtocolParser.voltage(from: frame([0x00, 0x08, 0x87, 0x20, 0x71, 0x09, 0x00, 0x00, 0x49])),
-            2.417,
-            accuracy: 0.0001
-        )
+    func testParsesTemperature() throws {
         XCTAssertEqual(
             try IQOSProtocolParser.temperature(from: frame([0x00, 0xC0, 0x84, 0x21, 0xEE, 0x05, 0x00, 0x00, 0x2E])),
             15.18,
@@ -247,7 +242,6 @@ final class IQOSProtocolTests: XCTestCase {
     /// This pins the address split (`a_lo = address & 3`, `a_hi = address >> 2`).
     func testRequestRegisterEncodingRoundTrips() throws {
         let registers = [
-            IQOSProtocol.voltageRegister,
             IQOSProtocol.temperatureRegister,
             IQOSProtocol.countersRegister,
             IQOSProtocol.serialRegister,

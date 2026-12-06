@@ -149,7 +149,7 @@ and `0x91–0xA7` refused with code `0x02` on all three networks.
 |----------|-----|-------|----------|
 | `0x00` | C0 | text | firmware block: `16 00 91 04 03 …` → `145.4.3` |
 | `0x0C` | C0 | text | internal serial, ASCII, 14 characters, e.g. `TSN0000FAKE001` |
-| `0x83` | C9 | scalar | u16 millivolts, e.g. `2437` → 2.437 V |
+| `0x83` | C9 | scalar | labelled millivolts, but not a cell voltage — unread, see below |
 | `0x84` | C0 | scalar | u16 hundredths °C, e.g. `1518` → 15.18 °C |
 | `0x86` | C9 | block | lifetime counters (see below) |
 | `0x88` | C9 | text | product code, ASCII, e.g. `42PT` |
@@ -168,9 +168,13 @@ clamps above 100 (writing `FF` stored `64`), and the two presets the app offers 
 exactly its endpoints. Battery level comes from GATT only — the characteristic
 read `96 %` while this register held 60.
 
-`0x83` is not millivolts either. `C9/0x83` answered `FE 00 C8 00` and `D2/0x83`
-answered `58 09`, neither of which is a 3.7–4.2 V cell voltage; treat voltage as
-unavailable on this firmware rather than decoding it from these registers.
+`0x83` looks like millivolts and is not. `C9/0x83` answered `FE 00 C8 00` and
+`D2/0x83` answered `58 09`, neither of which is a 3.7–4.2 V cell voltage, and both
+non-zero, so it is not an empty register either. **The app does not read it**: a
+register that costs a full timeout inside the few awake seconds is not worth a
+number nothing displays, and battery level comes from the GATT characteristic.
+`IQOSProtocolParser.temperature` and `counters` are the two scalar/block decoders
+that stay.
 
 ### Register `0x86` — lifetime counters
 

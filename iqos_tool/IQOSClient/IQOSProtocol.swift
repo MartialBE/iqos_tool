@@ -56,8 +56,6 @@ enum IQOSProtocol {
     static let softwareRevisionCharacteristicUUID = "2A28"
     static let manufacturerNameCharacteristicUUID = "2A29"
 
-    /// Register holding battery voltage in millivolts.
-    static let voltageRegister = Register(network: 0xC9, address: 0x83)
     /// Register holding the thermistor reading in hundredths of a degree C.
     static let temperatureRegister = Register(network: 0xC0, address: 0x84)
     /// Register holding the lifetime counter block.
@@ -493,14 +491,6 @@ enum IQOSProtocolParser {
             puffs: puffs,
             usageSeconds: quarterSeconds / 4
         )
-    }
-
-    static func voltage(from frame: IQOSFrame) throws -> Float {
-        try rejectIfRefused(frame, "Battery voltage")
-        guard let millivolts = frame.uint16(at: 0) else {
-            throw IQOSError.protocolDecode("invalid voltage response: payload too short")
-        }
-        return Float(millivolts) / 1000.0
     }
 
     static func temperature(from frame: IQOSFrame) throws -> Float {
