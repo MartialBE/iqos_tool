@@ -104,8 +104,16 @@ final class DeviceManager: ObservableObject {
     private var passesInFlight: [String: UUID] = [:]
     /// Consecutive failures per device, used only to space out the scheduled poll.
     private var retry: [String: RetrySchedule] = [:]
-    /// When the scheduled poll may try this device again.
+    /// When the scheduled poll may try this device again. Only the pull-to-refresh reads
+    /// it; `nextSighting` is what paces the advertisement path.
     private var nextAttempt: [String: Date] = [:]
+    /// When a device that advertised may be read again after a failed attempt.
+    ///
+    /// Kept apart from `nextAttempt` because the two are told different things: the poll
+    /// fires blind, while an advertisement is proof the device is awake. Sharing one
+    /// number meant either the poll retried a sleeping device every ten seconds or a
+    /// puff that landed during the cooldown went unrecorded for five minutes.
+    private var nextSighting: [String: Date] = [:]
     /// When the current read started, so a stuck one can be spotted and dropped.
     private var refreshStarted: [String: Date] = [:]
     /// When this device last had its lock flag written. The device tears the link
@@ -273,13 +281,13 @@ final class DeviceManager: ObservableObject {
 
     // MARK: - Reading
 
-    /// Read every auto-refreshing device.
+    /// Read every auto-refreshing device now.
     ///
-    /// `force` is what the foreground path uses. The scheduled poll honours the
-    /// retry backoff, because a device that is not in your pocket is asleep or out of
-    /// range, not broken - probing it every minute only bought a 20-second connect
-    /// for nothing. Background wake-ups never come through here at all: they are
-    /// driven by the pending connection iOS holds.
+    /// The one caller is a pull-to-refresh, which passes `force` because a person asking
+    /// outranks a cooldown the app set for itself. Nothing else uses this: the automatic
+    /// path is the advertisement, via `handleSighting`, and the refresh loop only re-reads
+    /// devices that already have a link. Background wake-ups never come through here - they
+    /// are driven by the pending connection iOS holds.
     func refreshAll(force: Bool = false) {
         let now = Date()
         for device in knownDevices where device.isAutoRefreshEnabled {
@@ -467,6 +475,10 @@ final class DeviceManager: ObservableObject {
                     $0.lastError = nil
                 }
                 nextAttempt[id] = Date().addingTimeInterval(LinkPolicy.rebuildDelay)
+                // A lock write is the one case where advertising does not mean "connect
+                // now": the device is rebuilding its link and refuses everything for
+                // minutes, so the sighting path has to wait that out too.
+                nextSighting[id] = Date().addingTimeInterval(LinkPolicy.rebuildDelay)
                 log(
                     .info,
                     "Lock written \(Int(Date().timeIntervalSince(wrote)))s ago; the device rebuilds"
@@ -509,6 +521,7 @@ final class DeviceManager: ObservableObject {
         }
         refreshStarted[id] = nil
         nextAttempt[id] = nil
+        nextSighting[id] = nil
         guard retry[id]?.isHealthy != true else { return }
         retry[id] = RetrySchedule()
     }
@@ -519,6 +532,9 @@ final class DeviceManager: ObservableObject {
         let delay = schedule.registerFailure()
         retry[id] = schedule
         nextAttempt[id] = Date().addingTimeInterval(delay)
+        nextSighting[id] = Date().addingTimeInterval(
+            RetrySchedule.sightingDelay(afterFailures: schedule.failures)
+        )
         // Only the transition is interesting; a line per attempt would bury the log.
         if schedule.failures == 1 {
             log(.info, "Backing off \(Int(delay))s after a failed read", deviceID: id)
@@ -988,10 +1004,17 @@ final class DeviceManager: ObservableObject {
     }
 
     /// A known device is awake. Read it now, while it still is.
+    ///
+    /// This is the only path that opens a link on its own and the only signal that says a
+    /// whole connection is possible - a sleeping IQOS does not advertise, so its window is
+    /// exactly this. It was also the one path that ignored every backoff: a device that
+    /// advertises while it refuses connections was attempted every ten seconds
+    /// indefinitely, and each attempt counted as another failure.
     private func handleSighting(_ identifier: UUID) {
         let id = identifier.uuidString
         guard knownDevices.contains(where: { $0.id == id }) else { return }
         guard !client.isConnected(identifier) else { return }
+        if let next = nextSighting[id], next > Date() { return }
         log(.info, "In range; reading it", deviceID: id)
         refresh(id, mode: .full)
     }
@@ -1449,6 +1472,11 @@ final class DeviceManager: ObservableObject {
             }
             if let schedule = retry[device.id], !schedule.isHealthy {
                 lines.append("    retry: \(schedule.failures) failure(s), next attempt \(stamp(nextAttempt[device.id]))")
+            }
+            // The cooldown that actually decides whether an advertisement is acted on.
+            // Without it, "the device was awake and nothing happened" had no explanation.
+            if let next = nextSighting[device.id], next > Date() {
+                lines.append("    sighting cooldown: \(Int(next.timeIntervalSinceNow))s left")
             }
             let lockLeft = status.healthLockDeadline.map {
                 String(format: "%.0fs left, until %@", $0.timeIntervalSinceNow,

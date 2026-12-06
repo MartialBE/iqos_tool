@@ -49,7 +49,10 @@ struct DevicesView: View {
             // device came back into range.
             .sensoryFeedback(.success, trigger: manager.knownDevices.count)
             .sensoryFeedback(.impact(weight: .light), trigger: reachableCount)
-            .refreshable { manager.refreshAll() }
+            // A pull is a person asking, and it outranks any cooldown the app set for
+            // itself: the device is in their hand, so the advertised-timeout case the
+            // backoff protects against does not apply.
+            .refreshable { manager.refreshAll(force: true) }
         }
     }
 

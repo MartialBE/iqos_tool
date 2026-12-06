@@ -63,4 +63,25 @@ final class RetryScheduleTests: XCTestCase {
         XCTAssertEqual(delays, delays.sorted())
         XCTAssertEqual(delays.max(), RetrySchedule.cap)
     }
+
+    /// The sighting dial is the short one: an advertisement is proof the device is awake,
+    /// so the wait has to stay inside a puff's patience while still spacing out a device
+    /// that advertises and refuses every attempt.
+    func testSightingCooldownStaysInsideAPuff() {
+        XCTAssertEqual(RetrySchedule.sightingDelay(afterFailures: 0), 0)
+        XCTAssertEqual(RetrySchedule.sightingDelay(afterFailures: 1), 15)
+        XCTAssertEqual(RetrySchedule.sightingDelay(afterFailures: 2), 30)
+        XCTAssertEqual(RetrySchedule.sightingDelay(afterFailures: 3), 60)
+        XCTAssertEqual(RetrySchedule.sightingDelay(afterFailures: 4), 120)
+        XCTAssertEqual(RetrySchedule.sightingDelay(afterFailures: 9), 120)
+        XCTAssertEqual(RetrySchedule.sightingDelay(afterFailures: 99), 120, "must not overflow the cap")
+
+        let delays = (1...12).map { RetrySchedule.sightingDelay(afterFailures: $0) }
+        XCTAssertEqual(delays, delays.sorted(), "a sick device is never retried sooner than the last wait")
+        XCTAssertLessThan(
+            RetrySchedule.sightingDelay(afterFailures: 99),
+            RetrySchedule.delay(afterFailures: 99),
+            "a device known to be awake is retried sooner than one that may be asleep"
+        )
+    }
 }

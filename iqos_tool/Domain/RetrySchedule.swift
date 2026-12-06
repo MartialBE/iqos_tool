@@ -37,6 +37,28 @@ struct RetrySchedule: Equatable, Sendable {
         return min(first * pow(2, Double(exponent)), cap)
     }
 
+    /// How long to leave a device alone after a *sighting-driven* attempt failed.
+    ///
+    /// A third dial, and a much shorter one than the poll above, because the two paths
+    /// know different things. The poll fires blind, so a device that is asleep or on a
+    /// desk deserves a couple of minutes between attempts. A sighting is evidence: the
+    /// device is awake and in range right now, which is the only moment its window can be
+    /// read at all. But an attempt that just failed will fail again second later - a link
+    /// still tearing down, a device refusing to pair - and retrying into that is what
+    /// leaves an IQOS unable to connect until it is power-cycled. So: short, and growing.
+    ///
+    /// Fifteen seconds keeps a puff that lands during the cooldown close to on time, and
+    /// two minutes caps a device that advertises while it refuses every attempt at four
+    /// attempts an hour instead of six a minute.
+    static let sightingFirst: TimeInterval = 15
+    static let sightingCap: TimeInterval = 120
+
+    static func sightingDelay(afterFailures failures: Int) -> TimeInterval {
+        guard failures > 0 else { return 0 }
+        let exponent = min(failures - 1, 8)
+        return min(sightingFirst * pow(2, Double(exponent)), sightingCap)
+    }
+
     /// Record a failure and return how long the next attempt should wait.
     @discardableResult
     mutating func registerFailure() -> TimeInterval {
