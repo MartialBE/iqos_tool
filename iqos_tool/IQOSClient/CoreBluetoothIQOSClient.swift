@@ -105,6 +105,21 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
     /// cancel lands. iOS ignores a connect issued while the link is still tearing
     /// down, so the re-arm has to wait for the disconnect callback.
     private var armAfterDisconnect: Set<UUID> = []
+    /// When each armed attempt was issued. An armed connect is left pending on purpose,
+    /// but one whose callback never came is adopted by every later foreground pass,
+    /// which waits out the full timeout on it and then finds it still armed - so that
+    /// device is never actually reconnected until the app is restarted.
+    private var armedAt: [UUID: Date] = [:]
+    /// How long an armed attempt is still trusted to deliver its callback.
+    static let armedLifetime: TimeInterval = 120
+    /// When the last cancel was seen still landing. A `cancelPeripheralConnection`
+    /// whose `didDisconnectPeripheral` never arrives leaves the peripheral in
+    /// `.disconnecting` for the life of the process, so the second cancel is the only
+    /// thing that can make the missing callback land.
+    private var stuckSince: [UUID: Date] = [:]
+    /// Long enough for a cancel that is going to land anyway, short enough to retry
+    /// before the pass that is waiting on it gives up.
+    static let disconnectGracePeriod: TimeInterval = 3
     /// Devices that answered a connect but never completed encryption. In practice
     /// they stay that way: retrying is what keeps them there.
     private var encryptionBlocked: Set<UUID> = []
@@ -283,11 +298,15 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
             // is what leaves the device refusing connections until it is restarted.
             note("Not re-arming \(Self.short(identifier)): a connect is already in flight")
         case .disconnecting:
-            // The cancel landed already; the callback re-arms when it arrives.
+            // The cancel is landing; the callback re-arms when it arrives. If that
+            // callback is the one that never arrives, `disconnect` is what asks again
+            // after the grace period - arming alone would wait for it forever.
             armAfterDisconnect.insert(identifier)
+            disconnect(identifier)
         default:
             centralManager.connect(peripheral, options: nil)
             if armed.insert(identifier).inserted {
+                armedAt[identifier] = Date()
                 note("Armed pending connect: \(Self.short(identifier)) (\(localName ?? "-"))")
             }
         }
@@ -312,10 +331,22 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
         }
 
         intentional.insert(identifier)
-        armed.remove(identifier)
+        disarmed(identifier)
+
         // A cancel that is already landing needs nothing more: cancelling twice only
-        // produces another callback for a link that is going away anyway.
-        guard peripheral.state != .disconnecting else { return }
+        // produces another callback for a link that is going away anyway. The exception
+        // is the callback being what never arrives - then asking again is the only way
+        // out of `.disconnecting`, and refusing to ask left the device unreachable
+        // until the app was restarted.
+        if peripheral.state == .disconnecting {
+            let since = stuckSince[identifier] ?? Date()
+            stuckSince[identifier] = since
+            guard Date().timeIntervalSince(since) >= Self.disconnectGracePeriod else { return }
+            note("Re-cancelling \(Self.short(identifier)): its disconnect never landed")
+            centralManager.cancelPeripheralConnection(peripheral)
+            return
+        }
+
         centralManager.cancelPeripheralConnection(peripheral)
         note("Disconnecting \(Self.short(identifier)) on purpose, was \(Self.stateName(peripheral.state))")
     }
@@ -333,7 +364,9 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
         // Polled rather than awaited on a continuation: a cancel whose callback never
         // arrives would leave a continuation suspended for the life of the process,
         // and this runs on a device's serial work chain.
-        _ = await waitUntilIdle(peripheral, timeout: 3)
+        if await waitUntilIdle(peripheral, timeout: 3) == false {
+            note("The link to \(Self.short(identifier)) did not go idle in 3s; the next connect reclaims it")
+        }
     }
 
     public func connectToKnownDevice(identifier: UUID, localName: String?, timeout: TimeInterval = 12) async throws -> IQOSDevice {
@@ -415,11 +448,14 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
 
     private func connectPeripheral(_ peripheral: CBPeripheral, timeout: TimeInterval) async throws -> CBPeripheral {
         if peripheral.state == .connected { return peripheral }
-        if peripheral.state == .disconnecting {
-            throw IQOSError.transport("the device is still disconnecting")
-        }
 
-        let identifier = peripheral.identifier
+        // `.disconnecting` used to end the attempt here. A cancel whose callback never
+        // arrives parks a peripheral in that state for the life of the process, so the
+        // throw repeated on every pass and only restarting the app ever cleared it.
+        var candidate = peripheral
+        if candidate.state == .disconnecting {
+            candidate = try await reclaim(candidate, because: "its last disconnect never landed")
+        }
         // A `.connecting` peripheral with no attempt on record is a connect slot
         // nobody is watching. CoreBluetooth ignores a second `connect` for one, and
         // no callback ever arrives for the first: the caller waits out a full timeout
@@ -427,25 +463,24 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
         //
         // An armed attempt is the exception - that one is the background wake-up and
         // it is fine to wait on. Ours is not: clear it and issue a real connect.
-        if peripheral.state == .connecting, connects[identifier] == nil, !armed.contains(identifier) {
-            note("Clearing a stale connect on \(Self.short(identifier)): nothing is waiting on it")
-            intentional.insert(identifier)
-            centralManager.cancelPeripheralConnection(peripheral)
-            guard await waitUntilIdle(peripheral) else {
-                throw IQOSError.transport("the device would not give up a stale connection")
-            }
+        if candidate.state == .connecting,
+           connects[candidate.identifier] == nil,
+           !isLiveArmed(candidate.identifier) {
+            note("Clearing a stale connect on \(Self.short(candidate.identifier)): nothing is waiting on it")
+            candidate = try await reclaim(candidate, because: "a connect nothing is waiting on")
         }
 
+        let identifier = candidate.identifier
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            guard connects[peripheral.identifier] == nil else {
+            guard connects[identifier] == nil else {
                 continuation.resume(throwing: IQOSError.transport("already connecting to this device"))
                 return
             }
 
             // Already pending, so the connect below would be ignored: register the
             // wait against the attempt that is in flight instead.
-            let adopted = peripheral.state == .connecting
-            note("Central connect started: \(Self.short(identifier)), state=\(Self.stateName(peripheral.state))")
+            let adopted = candidate.state == .connecting
+            note("Central connect started: \(Self.short(identifier)), state=\(Self.stateName(candidate.state))")
             let timeoutTask = Task { [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
                 guard let self, !Task.isCancelled,
@@ -454,21 +489,65 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
                 // suspended, so it is left alone. One this object issued for a
                 // foreground pass is not: leaving it pending is exactly what made
                 // every later attempt a silent no-op.
-                if self.armed.contains(identifier) {
+                if self.isLiveArmed(identifier) {
                     self.note("Connect timed out after \(Int(timeout))s: \(Self.short(identifier)); the armed attempt is kept")
                 } else {
                     self.note("Connect timed out after \(Int(timeout))s: \(Self.short(identifier)); attempt cancelled")
                     self.intentional.insert(identifier)
-                    self.centralManager.cancelPeripheralConnection(peripheral)
+                    self.centralManager.cancelPeripheralConnection(candidate)
                 }
                 attempt.continuation.resume(throwing: IQOSError.timeout)
             }
             connects[identifier] = ConnectAttempt(continuation: continuation, timeoutTask: timeoutTask)
             if !adopted {
-                centralManager.connect(peripheral)
+                centralManager.connect(candidate)
             }
         }
-        return peripheral
+        return candidate
+    }
+
+    /// Take a peripheral out of a link state nothing is going to end.
+    ///
+    /// A `cancelPeripheralConnection` whose `didDisconnectPeripheral` never arrives
+    /// parks the object in `.disconnecting` forever, and a connect issued into that
+    /// state is dropped by the system rather than queued. The cancel is idempotent, so
+    /// asking a second time costs one callback and is what makes the missing one land.
+    /// If even that does not take, the cached object is dropped so the next attempt
+    /// asks the system for its own - which is the part of restarting the app that
+    /// actually fixed this.
+    private func reclaim(_ peripheral: CBPeripheral, because reason: String) async throws -> CBPeripheral {
+        let identifier = peripheral.identifier
+        note("Reclaiming \(Self.short(identifier)), state=\(Self.stateName(peripheral.state)): \(reason)")
+        intentional.insert(identifier)
+        centralManager.cancelPeripheralConnection(peripheral)
+
+        if await waitUntilIdle(peripheral) {
+            stuckSince[identifier] = nil
+            return peripheral
+        }
+
+        // Drop everything kept for this object, then take the system's own handle: the
+        // stale entry here is what made one lost callback outlive the app.
+        finishDisconnect(identifier)
+        guard let fresh = systemPeripheral(for: identifier) else {
+            throw IQOSError.deviceNotFound
+        }
+        peripherals[identifier] = fresh
+        guard fresh.state != .disconnecting else {
+            throw IQOSError.transport(
+                "the link to this device never finished disconnecting; turn Bluetooth off and on, or restart the device"
+            )
+        }
+        note("Reclaimed \(Self.short(identifier)): \(Self.stateName(fresh.state)) on the system's handle")
+        return fresh
+    }
+
+    /// The system's own handle for a peripheral, bypassing the cache kept here.
+    private func systemPeripheral(for identifier: UUID) -> CBPeripheral? {
+        centralManager.retrievePeripherals(withIdentifiers: [identifier]).first
+            ?? centralManager.retrieveConnectedPeripherals(
+                withServices: [CBUUID(string: IQOSProtocol.coreServiceUUID)]
+            ).first(where: { $0.identifier == identifier })
     }
 
     /// Wait for a cancellation to land, so the next `connect` is not the one iOS
@@ -480,6 +559,35 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
         return true
+    }
+
+    /// Whether an armed attempt is still young enough to deliver its connect callback.
+    ///
+    /// Past `armedLifetime` the entry is dropped on sight: an armed connect whose
+    /// callback never came would otherwise be adopted by every foreground pass, which
+    /// waits out the full timeout and leaves the entry in place - the device is then
+    /// never actually reconnected, and nothing in the log says why.
+    private func isLiveArmed(_ identifier: UUID) -> Bool {
+        guard armed.contains(identifier) else { return false }
+        guard let armedWhen = armedAt[identifier] else { return false }
+        guard Date().timeIntervalSince(armedWhen) < Self.armedLifetime else {
+            note("Forgetting an armed connect on \(Self.short(identifier)): it never delivered")
+            disarmed(identifier)
+            return false
+        }
+        return true
+    }
+
+    /// Clear the armed mark and the stamp that dates it together: one without the other
+    /// either trusts an attempt forever or expires one that is still worth waiting on.
+    private func disarmed(_ identifier: UUID) {
+        armed.remove(identifier)
+        armedAt[identifier] = nil
+    }
+
+    private func disarmedAll() {
+        armed.removeAll()
+        armedAt.removeAll()
     }
 
     /// Whether CoreBluetooth still holds a live connection to this peripheral.
@@ -501,6 +609,36 @@ extension CoreBluetoothIQOSClient: CBCentralManagerDelegate {
         // while it advertises: without this the app went quiet for good after Bluetooth
         // was toggled.
         if central.state == .poweredOn { startWatchScan() }
+        // Nothing kept per peripheral survives a stack reset: those objects belong to a
+        // manager that no longer exists, and their last state is exactly what wedges
+        // them. An attempt still waiting on one is worse - no callback can arrive for it
+        // any more, so its device's work chain would sit there for the session.
+        switch central.state {
+        case .poweredOff, .resetting, .unauthorized, .unsupported:
+            dropEveryLink(reason: Self.centralStateName(central.state))
+        default:
+            break
+        }
+    }
+
+    private func dropEveryLink(reason: String) {
+        let pending = connects
+        connects.removeAll()
+        for (identifier, attempt) in pending {
+            attempt.timeoutTask.cancel()
+            attempt.continuation.resume(throwing: IQOSError.bluetoothUnavailable)
+            note("Dropped the attempt on \(Self.short(identifier)): \(reason)")
+        }
+        for identifier in peripherals.keys {
+            transports.removeValue(forKey: identifier)?
+                .invalidate(IQOSError.bluetoothUnavailable)
+        }
+        peripherals.removeAll()
+        disarmedAll()
+        armAfterDisconnect.removeAll()
+        intentional.removeAll()
+        stuckSince.removeAll()
+        lastSighting = [:]
     }
 
     public func centralManager(
@@ -545,7 +683,7 @@ extension CoreBluetoothIQOSClient: CBCentralManagerDelegate {
     public func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         let identifier = peripheral.identifier
         // The attempt is no longer pending, whichever path set it up.
-        armed.remove(identifier)
+        disarmed(identifier)
         if let attempt = connects.removeValue(forKey: identifier) {
             note("Central connected: \(Self.short(identifier))")
             attempt.timeoutTask.cancel()
@@ -582,7 +720,10 @@ extension CoreBluetoothIQOSClient: CBCentralManagerDelegate {
     public func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         let identifier = peripheral.identifier
         note("Central disconnected: \(Self.short(identifier)), \(Self.logDescription(error))")
-        armed.remove(identifier)
+        disarmed(identifier)
+        // The link ended, so nothing about it is stuck any more: the next reconnect
+        // gets a full grace period instead of starting out already expired.
+        stuckSince[identifier] = nil
         let wasIntentional = intentional.remove(identifier) != nil
         // A drop we asked for says nothing about the device: counting it would drive
         // the re-arm cooldown up (15s doubling to 300s) for links that never failed.
@@ -616,18 +757,29 @@ extension CoreBluetoothIQOSClient: CBCentralManagerDelegate {
             ?? centralManager.retrievePeripherals(withIdentifiers: [identifier]).first else { return }
         centralManager.connect(peripheral, options: nil)
         if armed.insert(identifier).inserted {
+            armedAt[identifier] = Date()
             note("Armed pending connect: \(Self.short(identifier)) (after our own disconnect)")
         }
     }
 
-    /// Finish a disconnect the system reported for a link it had already dropped,
-    /// so state kept here does not outlive the link.
+    /// Drop everything kept for one peripheral.
+    ///
+    /// Called when the system confirms the link is gone, and when the cached object has
+    /// to be thrown away because its disconnect never landed. Either way none of this
+    /// state may outlive the link: a stale `peripherals` entry is what made a single
+    /// lost callback unrecoverable without restarting the app, and a pending attempt
+    /// left behind stalls that device's whole work chain.
     private func finishDisconnect(_ identifier: UUID) {
-        armed.remove(identifier)
+        disarmed(identifier)
+        armAfterDisconnect.remove(identifier)
         intentional.remove(identifier)
+        stuckSince[identifier] = nil
         peripherals.removeValue(forKey: identifier)
         transports.removeValue(forKey: identifier)?
             .invalidate(IQOSError.transport("the device is not connected"))
+        guard let attempt = connects.removeValue(forKey: identifier) else { return }
+        attempt.timeoutTask.cancel()
+        attempt.continuation.resume(throwing: IQOSError.transport("the link was torn down"))
     }
 
     /// iOS handing back the peripherals it kept for us after terminating the app.
