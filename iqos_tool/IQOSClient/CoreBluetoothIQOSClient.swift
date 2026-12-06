@@ -835,9 +835,16 @@ public final class CoreBluetoothIQOSTransport: NSObject, IQOSTransport, @uncheck
     private let logSink: (@Sendable (String) -> Void)?
     private var batteryCharacteristic: CBCharacteristic?
     private var scpControlCharacteristic: CBCharacteristic?
-    private var readContinuations: [CBUUID: CheckedContinuation<[UInt8], Error>] = [:]
+    /// Reads in flight, keyed by characteristic, each tagged with its own attempt.
+    ///
+    /// The tag is not decoration. A timeout task that is cancelled still runs: `Task.sleep`
+    /// throws at once, `try?` swallows it, and the body carries on to whatever is stored
+    /// now. Untagged, the timer of a read that already answered removed and failed the
+    /// continuation of the *next* read of the same characteristic.
+    private var readContinuations: [CBUUID: (id: UUID, continuation: CheckedContinuation<[UInt8], Error>)] = [:]
     private var pendingReply: PendingReply?
-    private var writeContinuation: CheckedContinuation<Void, Error>?
+    /// The write in flight, with the same attempt tag and for the same reason.
+    private var writeContinuation: (id: UUID, continuation: CheckedContinuation<Void, Error>)?
     /// Notifications are fragments: a block reply is longer than the ATT payload and
     /// the device splits it, so the pieces are joined here before anything parses.
     private var fragments = IQOSFragmentBuffer()
@@ -848,6 +855,8 @@ public final class CoreBluetoothIQOSTransport: NSObject, IQOSTransport, @uncheck
     /// device's verdict and treats silence as acceptance, because the firmware
     /// only speaks up when it refuses.
     private struct PendingReply {
+        /// Which attempt this is. See `readContinuations`.
+        let id: UUID
         let register: UInt16
         let continuation: CheckedContinuation<IQOSFrame?, Error>
         let timeoutTask: Task<Void, Never>
@@ -939,9 +948,10 @@ public final class CoreBluetoothIQOSTransport: NSObject, IQOSTransport, @uncheck
                 return
             }
 
+            let id = UUID()
             let timeoutTask = Task { [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
-                guard let self, let pending = self.pendingReply, pending.register == address else { return }
+                guard let self, let pending = self.pendingReply, pending.id == id else { return }
                 self.pendingReply = nil
                 if timeoutIsReply {
                     // Nothing came back: the device did not object to the write.
@@ -951,6 +961,7 @@ public final class CoreBluetoothIQOSTransport: NSObject, IQOSTransport, @uncheck
                 }
             }
             pendingReply = PendingReply(
+                id: id,
                 register: address,
                 continuation: continuation,
                 timeoutTask: timeoutTask,
@@ -961,14 +972,19 @@ public final class CoreBluetoothIQOSTransport: NSObject, IQOSTransport, @uncheck
                 do {
                     try await self.send(command)
                 } catch {
-                    self.failPendingReply(error)
+                    self.failPendingReply(error, id: id)
                 }
             }
         }
     }
 
-    private func failPendingReply(_ error: Error) {
-        guard let pending = pendingReply else { return }
+    /// Fail this attempt's reply, and only this one.
+    ///
+    /// Untagged, a write that failed late closed the reply of the request that had already
+    /// replaced it: the pass above reported a timeout for a command the device was still
+    /// going to answer, and its frame then arrived with nothing to hand it to.
+    private func failPendingReply(_ error: Error, id: UUID) {
+        guard let pending = pendingReply, pending.id == id else { return }
         pendingReply = nil
         pending.timeoutTask.cancel()
         pending.continuation.resume(throwing: error)
@@ -985,13 +1001,14 @@ public final class CoreBluetoothIQOSTransport: NSObject, IQOSTransport, @uncheck
                 return
             }
 
-            writeContinuation = continuation
+            let id = UUID()
+            writeContinuation = (id, continuation)
             writeTimeoutTask = Task { [weak self] in
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
-                guard let self, self.writeContinuation != nil else { return }
-                self.writeContinuation?.resume(throwing: IQOSError.timeout)
+                guard let self, let write = self.writeContinuation, write.id == id else { return }
                 self.writeContinuation = nil
                 self.writeTimeoutTask = nil
+                write.continuation.resume(throwing: IQOSError.timeout)
             }
             // A new command starts a new reply. Anything still buffered belongs to the
             // request that timed out, and appending to it would corrupt this one.
@@ -1033,14 +1050,16 @@ public final class CoreBluetoothIQOSTransport: NSObject, IQOSTransport, @uncheck
         try requireConnected()
         let uuid = characteristic.uuid
         return try await withCheckedThrowingContinuation { continuation in
-            readContinuations[uuid] = continuation
+            let id = UUID()
+            readContinuations[uuid] = (id, continuation)
             // `readValue` has no answer guarantee: a device that sleeps mid-read
             // simply never replies. Without this the continuation had no ending at
             // all, since nothing else can reach it.
             Task { [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
-                guard let self, let pending = self.readContinuations.removeValue(forKey: uuid) else { return }
-                pending.resume(throwing: IQOSError.timeout)
+                guard let self, let pending = self.readContinuations[uuid], pending.id == id else { return }
+                self.readContinuations[uuid] = nil
+                pending.continuation.resume(throwing: IQOSError.timeout)
             }
             peripheral.readValue(for: characteristic)
         }
@@ -1061,14 +1080,14 @@ public final class CoreBluetoothIQOSTransport: NSObject, IQOSTransport, @uncheck
         let reads = readContinuations
         readContinuations.removeAll()
         fragments.reset()
-        for (_, continuation) in reads {
-            continuation.resume(throwing: error)
+        for (_, read) in reads {
+            read.continuation.resume(throwing: error)
         }
-        if let continuation = writeContinuation {
+        if let write = writeContinuation {
             writeContinuation = nil
             writeTimeoutTask?.cancel()
             writeTimeoutTask = nil
-            continuation.resume(throwing: error)
+            write.continuation.resume(throwing: error)
         }
         if let continuation = discoveryContinuation {
             discoveryContinuation = nil
@@ -1122,11 +1141,11 @@ extension CoreBluetoothIQOSTransport: CBPeripheralDelegate {
     }
 
     public func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
-        if let continuation = readContinuations.removeValue(forKey: characteristic.uuid) {
+        if let read = readContinuations.removeValue(forKey: characteristic.uuid) {
             if let error {
-                continuation.resume(throwing: error)
+                read.continuation.resume(throwing: error)
             } else {
-                continuation.resume(returning: [UInt8](characteristic.value ?? Data()))
+                read.continuation.resume(returning: [UInt8](characteristic.value ?? Data()))
             }
             return
         }
@@ -1206,7 +1225,7 @@ extension CoreBluetoothIQOSTransport: CBPeripheralDelegate {
 
     public func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
         guard characteristic.uuid == CBUUID(string: IQOSProtocol.scpControlCharacteristicUUID),
-              let continuation = writeContinuation else {
+              let write = writeContinuation else {
             return
         }
 
@@ -1214,9 +1233,9 @@ extension CoreBluetoothIQOSTransport: CBPeripheralDelegate {
         writeTimeoutTask = nil
         writeContinuation = nil
         if let error {
-            continuation.resume(throwing: error)
+            write.continuation.resume(throwing: error)
         } else {
-            continuation.resume()
+            write.continuation.resume()
         }
     }
 }

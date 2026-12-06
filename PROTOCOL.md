@@ -306,6 +306,12 @@ sequences on `0xC0` work.
 - **A notification is a fragment, not a frame.** Reassemble until the marker byte is
   `0x00` before parsing; see *Fragmented replies* above. The block read is the one
   that needs it.
+- **A wait belongs to one attempt.** A cancelled timeout still runs - `Task.sleep`
+  throws at once, and a body that then looks at "the current request" fails the
+  request after it. Every read, write and reply slot carries the id of the attempt
+  that installed it, and a timer or a late failure may only end that one. Without
+  this, a write that failed late closed the reply of the command that had already
+  replaced it, and the frame the device did send arrived with nothing to hand it to.
 
 ## Scope
 
