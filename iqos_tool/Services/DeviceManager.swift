@@ -90,6 +90,18 @@ final class DeviceManager: ObservableObject {
     /// afterwards instead of vanishing. A queued full pass outranks a counters one: the
     /// device is awake once, and only the full pass reads the settings.
     private var needsRefresh: [String: PassMode] = [:]
+    /// Devices with a pass queued or already running, keyed by that pass's token.
+    ///
+    /// Separate from `isBusy` because that only turns true once the pass starts
+    /// executing, and passes are queued behind a per-device chain: a sighting arriving
+    /// in the gap enqueued a second full connect instead of merging into the first. The
+    /// advertisement rate is what made that a storm - a device that is awake but
+    /// unconnectable stacked one attempt per broadcast.
+    ///
+    /// The value is the token rather than a bool so a pass that was reaped can only
+    /// clear its own entry: it finishes after the next one has already taken the gate,
+    /// and clearing blindly would open a second concurrent pass on the same device.
+    private var passesInFlight: [String: UUID] = [:]
     /// Consecutive failures per device, used only to space out the scheduled poll.
     private var retry: [String: RetrySchedule] = [:]
     /// When the scheduled poll may try this device again.
@@ -276,21 +288,31 @@ final class DeviceManager: ObservableObject {
         }
     }
 
-    /// Queue a read cycle for one device. A call that arrives while the device is
-    /// busy is remembered instead of dropped: the wake-up read is the one that
-    /// matters, and throwing it away because a slow read happened to be in flight is
-    /// how an afternoon of sticks went unrecorded.
+    /// Queue a read cycle for one device.
+    ///
+    /// One pass per device at a time, enforced from the moment it is queued rather than
+    /// from the moment it starts. A call that arrives while one is queued or running is
+    /// remembered instead of dropped: the wake-up read is the one that matters, and
+    /// throwing it away because a slow read happened to be in flight is how an afternoon
+    /// of sticks went unrecorded.
     func refresh(_ id: String, mode: PassMode = .full) {
-        guard statuses[id]?.isBusy != true else {
+        guard passesInFlight[id] == nil else {
             needsRefresh[id] = needsRefresh[id] == .full || mode == .full ? .full : .counters
             return
         }
+        let token = UUID()
+        passesInFlight[id] = token
         enqueueWork(for: id) { [weak self] in
-            await self?.performRefresh(id, mode: mode)
+            await self?.performRefresh(id, mode: mode, token: token)
         }
     }
 
-    private func performRefresh(_ id: String, mode: PassMode = .full) async {
+    private func performRefresh(_ id: String, mode: PassMode = .full, token: UUID) async {
+        // Released before the queue drains `needsRefresh`, so a pass requested while this
+        // one ran is allowed to enqueue when the chain empties. Only its own entry: a
+        // reaped pass finishes long after its replacement took the gate.
+        defer { if passesInFlight[id] == token { passesInFlight[id] = nil } }
+
         guard let known = knownDevices.first(where: { $0.id == id }) else { return }
         let started = Date()
         updateStatus(id) { $0.isBusy = true; $0.lastError = nil }
@@ -301,30 +323,41 @@ final class DeviceManager: ObservableObject {
             var status: DeviceStatus = statuses[id] ?? .unknown
             status.isReachable = true
 
-            // Counters first, and the only reading that gets a second try.
-            //
-            // The IQOS turns its radio off while you smoke and only comes back for a
-            // moment, so the pass has a short window. Everything below this is
-            // cosmetic and will be there next time; this frame is the only one that
-            // cannot be recovered, and when it was read last a missed reply silently
-            // pushed the delta onto a much later read - stamped with that later time.
-            if let diagnosis = await readCounters(device, id: id) {
-                status.temperature = diagnosis.temperature.map(Double.init)
-                await recordCounters(diagnosis, for: known)
-            } else {
-                log(.warning, "Counters unreadable; sticks wait for the next read", deviceID: id)
-                // The link usually dies mid-read. Spending five more timeouts on
-                // settings nobody is waiting for just keeps the radio busy while the
-                // device is trying to sleep.
-                if let identifier = known.uuid, !client.isConnected(identifier) {
-                    throw IQOSError.disconnected
+            // The lock that has expired is a write, and a write needs no counters: doing it
+            // here is what makes it survive a pass whose counter read fails. It used to sit
+            // with the rest of the lock handling at the end, behind the throw below, so a
+            // link that died mid-read left the device locked past its deadline until some
+            // later pass happened to reach it.
+            let unlocked = await unlockExpiredHealthLock(for: known, device: device)
+            // A written flag ends the link, so nothing below it can answer. Skip straight to
+            // the bookkeeping that marks this pass as done instead of spending the rest of
+            // the window on timeouts against a device that is rebuilding its radio.
+            if !unlocked {
+                // Counters first, and the only reading that gets a second try.
+                //
+                // The IQOS turns its radio off while you smoke and only comes back for a
+                // moment, so the pass has a short window. Everything below this is
+                // cosmetic and will be there next time; this frame is the only one that
+                // cannot be recovered, and when it was read last a missed reply silently
+                // pushed the delta onto a much later read - stamped with that later time.
+                if let diagnosis = await readCounters(device, id: id) {
+                    status.temperature = diagnosis.temperature.map(Double.init)
+                    await recordCounters(diagnosis, for: known)
+                } else {
+                    log(.warning, "Counters unreadable; sticks wait for the next read", deviceID: id)
+                    // The link usually dies mid-read. Spending five more timeouts on
+                    // settings nobody is waiting for just keeps the radio busy while the
+                    // device is trying to sleep.
+                    if let identifier = known.uuid, !client.isConnected(identifier) {
+                        throw IQOSError.disconnected
+                    }
                 }
             }
 
             // The display-only readings wait for a pass that happens while the app is on
             // screen. A wake-up has seconds, and none of this can be missed: it is all
             // there next time the device is awake.
-            if mode == .full {
+            if mode == .full, !unlocked {
                 if let battery = try? await device.readBatteryLevel() {
                     status.battery = Int(battery)
                 }
@@ -372,8 +405,10 @@ final class DeviceManager: ObservableObject {
             // still queued after it would fail for no reason. Both run in either mode -
             // a stick smoked while the app was away is exactly what the wake-up is for,
             // and the lock it triggers has to be applied before the link goes.
-            await drainPendingActions(for: known, device: device)
-            await enforceHealthLock(for: known, device: device)
+            if !unlocked {
+                await drainPendingActions(for: known, device: device)
+                await enforceHealthLock(for: known, device: device)
+            }
 
             // Merge into the live status rather than writing this snapshot back over it.
             // The snapshot was taken before the connection, and the lock this pass applied,
@@ -766,55 +801,73 @@ final class DeviceManager: ObservableObject {
     }
     #endif
 
-    private func enforceHealthLock(for known: KnownDevice, device: IQOSDevice) async {
-        guard let state = healthLockStore.state(for: known.id) else { return }
+    /// Unlock a device whose health lock has expired.
+    ///
+    /// Split out of [`enforceHealthLock`] because it runs before the counter read: it is a
+    /// write, the wake-up pass has seconds, and a counter read that fails must not cost the
+    /// user another day of a lock that was due to lift.
+    /// - Returns: whether the flag was written, in which case the link is already gone and
+    ///   the rest of the pass has nothing left to talk to.
+    @discardableResult
+    private func unlockExpiredHealthLock(for known: KnownDevice, device: IQOSDevice) async -> Bool {
+        guard let state = healthLockStore.state(for: known.id), state.isExpired else { return false }
         do {
-            var wrote = false
-            if state.isExpired {
-                try await device.unlock()
-                wrote = true
-                healthLockStore.remove(deviceID: known.id)
-                // Deliberately not cancelling the deadline reminder here: this is the
-                // deadline, so it is the one that has to be delivered.
-                updateStatus(known.id) { $0.healthLockDeadline = nil; $0.isLocked = false }
-                log(.success, "Health lock expired; unlocked", deviceID: known.id)
-                #if os(iOS)
-                // The reminder said when the lock lifts; this says it has. The device is
-                // only unlocked by a pass that reaches it, which can be hours later.
-                Task {
-                    await HealthLockNotifier.announceUnlocked(
-                        deviceID: known.id,
-                        deviceName: known.displayName
-                    )
-                }
-                #endif
-            } else if !state.isApplied {
-                try await device.lock()
-                wrote = true
-                healthLockStore.upsert(
-                    HealthLockState(
-                        deviceID: state.deviceID,
-                        lockedAt: state.lockedAt,
-                        unlocksAt: state.unlocksAt,
-                        isApplied: true
-                    )
-                )
-                updateStatus(known.id) {
-                    $0.isLocked = true
-                    $0.healthLockDeadline = state.unlocksAt
-                }
-                log(.success, "Health lock applied", deviceID: known.id)
-            }
-            if wrote {
-                lastLockWrite[known.id] = Date()
-                // The device rebuilds its link the moment the flag commits, so the
-                // rest of this pass can only fail. Close the link ourselves instead of
-                // spending the pass on timeouts it can no longer answer.
-                await releaseLink(known.id)
-            }
+            try await device.unlock()
         } catch {
             log(.warning, "Health lock: \(Self.describe(error))", deviceID: known.id)
+            return false
         }
+        healthLockStore.remove(deviceID: known.id)
+        // Deliberately not cancelling the deadline reminder here: this is the deadline,
+        // so it is the one that has to be delivered.
+        updateStatus(known.id) { $0.healthLockDeadline = nil; $0.isLocked = false }
+        log(.success, "Health lock expired; unlocked", deviceID: known.id)
+        #if os(iOS)
+        // The reminder said when the lock lifts; this says it has. The device is only
+        // unlocked by a pass that reaches it, which can be hours later.
+        Task {
+            await HealthLockNotifier.announceUnlocked(
+                deviceID: known.id,
+                deviceName: known.displayName
+            )
+        }
+        #endif
+        lastLockWrite[known.id] = Date()
+        // The device rebuilds its link the moment the flag commits, so the rest of this
+        // pass can only fail. Close the link ourselves instead of spending the pass on
+        // timeouts it can no longer answer.
+        await releaseLink(known.id)
+        return true
+    }
+
+    /// Apply a health lock that is due: the device was used past its allowance.
+    private func enforceHealthLock(for known: KnownDevice, device: IQOSDevice) async {
+        guard let state = healthLockStore.state(for: known.id),
+              !state.isExpired, !state.isApplied else { return }
+        do {
+            try await device.lock()
+        } catch {
+            log(.warning, "Health lock: \(Self.describe(error))", deviceID: known.id)
+            return
+        }
+        healthLockStore.upsert(
+            HealthLockState(
+                deviceID: state.deviceID,
+                lockedAt: state.lockedAt,
+                unlocksAt: state.unlocksAt,
+                isApplied: true
+            )
+        )
+        updateStatus(known.id) {
+            $0.isLocked = true
+            $0.healthLockDeadline = state.unlocksAt
+        }
+        log(.success, "Health lock applied", deviceID: known.id)
+        lastLockWrite[known.id] = Date()
+        // The device rebuilds its link the moment the flag commits, so the rest of this
+        // pass can only fail. Close the link ourselves instead of spending the pass on
+        // timeouts it can no longer answer.
+        await releaseLink(known.id)
     }
 
     private func enforceHealthLockNow(_ id: String) async {
@@ -823,7 +876,10 @@ final class DeviceManager: ObservableObject {
             await releaseLink(id)
             return
         }
-        await enforceHealthLock(for: known, device: device)
+        // Both halves of the lock handling, in the order the pass runs them.
+        if await unlockExpiredHealthLock(for: known, device: device) == false {
+            await enforceHealthLock(for: known, device: device)
+        }
         await endPass(id)
     }
 
@@ -979,6 +1035,9 @@ final class DeviceManager: ObservableObject {
             let elapsed = now.timeIntervalSince(started)
             guard elapsed > 90, statuses[id]?.isBusy == true else { continue }
             log(.warning, "A read has been stuck for \(Int(elapsed))s; dropping it", deviceID: id)
+            // The chain is being cut loose below, so the gate has to go with it: left
+            // set, the device would never be allowed another pass.
+            passesInFlight[id] = nil
             workChains[id]?.cancel()
             workChains[id] = nil
             refreshStarted[id] = nil
@@ -1012,10 +1071,16 @@ final class DeviceManager: ObservableObject {
 
     /// The `BGAppRefreshTask` body: read what is reachable, then apply anything that
     /// could not be delivered before.
+    ///
+    /// Queued through `refresh` rather than called directly, so a foreground pass already
+    /// holding that device's gate is not joined by a second one: the two would fight over
+    /// the single connection slot the device has. Waiting on the chain keeps this body
+    /// sequential, which is what a suspended app's few seconds want.
     func backgroundPass() async {
         log(.info, "Background pass started", deviceID: nil)
         for device in knownDevices where device.isAutoRefreshEnabled {
-            await performRefresh(device.id, mode: .counters)
+            refresh(device.id, mode: .counters)
+            await workChains[device.id]?.value
         }
         armPendingConnections()
         log(.info, "Background pass finished", deviceID: nil)
