@@ -15,6 +15,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.5.7",
+          "buildVersion": "34",
+          "date": "2026-12-08",
+          "localizedDescription": "A device whose Bluetooth link will not disconnect now recovers on its own. CoreBluetooth can leave a peripheral stuck mid-disconnect, with the callback that would end it never arriving; the fallback handed the same cached object straight back, so that device stayed unreachable until the app was killed - 2.5.6 only asked the system again, and the new diagnostics show one device stuck that way for nineteen minutes while it advertised every second. The connection layer is rebuilt instead: the central manager is replaced, which is the part of restarting the app that actually worked, and a reset that does not help is not repeated for five minutes because it closes every other link. The device row also stopped blaming the device for it - it now names the phone's Bluetooth stack - and a drop the app asked for logs the state the link was really in.",
+          "size": 3310894,
+          "downloadURL": "https://github.com/MartialBE/iqos_tool/releases/download/v2.5.7/iqos_tool-v2.5.7.ipa",
+          "minOSVersion": "26.4"
+        },
+        {
           "version": "2.5.6",
           "buildVersion": "33",
           "date": "2026-12-06",
@@ -36,6 +45,14 @@
     }
   ],
   "news": [
+    {
+      "title": "IQ Tool 2.5.7",
+      "identifier": "iq-tool-2.5.7",
+      "caption": "A Bluetooth link that will not disconnect now clears itself, instead of leaving a device unreachable until the app is restarted.",
+      "date": "2026-12-08",
+      "tintColor": "0A84FF",
+      "appID": "iqos-tool.iqos-tool"
+    },
     {
       "title": "IQ Tool 2.5.6",
       "identifier": "iq-tool-2.5.6",
