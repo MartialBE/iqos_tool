@@ -10,11 +10,20 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
     /// connections at all and silently stops noticing the device.
     static let restoreIdentifier = "iqos-tool.central"
 
-    private lazy var centralManager = CBCentralManager(
-        delegate: self,
-        queue: nil,
-        options: [CBCentralManagerOptionRestoreIdentifierKey: Self.restoreIdentifier]
-    )
+    /// Built on first use, and thrown away and rebuilt by `resetCentral`.
+    ///
+    /// The comment on `stuckSince` used to promise that dropping this object's cache was
+    /// "the part of restarting the app that actually fixed this". It is not: CoreBluetooth
+    /// caches peripherals per manager, so `retrievePeripherals` handed the same wedged
+    /// object straight back and only killing the process ever cleared it. The manager
+    /// itself is the cache, so the manager is what has to be replaceable.
+    private var centralStorage: CBCentralManager?
+    private var centralManager: CBCentralManager {
+        if let centralStorage { return centralStorage }
+        let created = Self.makeCentral(delegate: self)
+        centralStorage = created
+        return created
+    }
     private var scanContinuation: AsyncStream<IQOSDiscoveredDevice>.Continuation?
     private var scanSessionID: UUID?
     private var scanTimeoutTask: Task<Void, Never>?
@@ -112,14 +121,23 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
     private var armedAt: [UUID: Date] = [:]
     /// How long an armed attempt is still trusted to deliver its callback.
     static let armedLifetime: TimeInterval = 120
-    /// When the last cancel was seen still landing. A `cancelPeripheralConnection`
-    /// whose `didDisconnectPeripheral` never arrives leaves the peripheral in
-    /// `.disconnecting` for the life of the process, so the second cancel is the only
-    /// thing that can make the missing callback land.
+    /// When the cancel on a still-`.disconnecting` peripheral was last asked again.
+    ///
+    /// A `cancelPeripheralConnection` whose `didDisconnectPeripheral` never arrives leaves
+    /// the peripheral in that state, and asking again buys nothing here: the diagnostics
+    /// of 2026-12-08 show one device re-cancelled and then stuck for nineteen minutes while
+    /// it advertised the whole time. Only `resetCentral` clears it.
     private var stuckSince: [UUID: Date] = [:]
     /// Long enough for a cancel that is going to land anyway, short enough to retry
     /// before the pass that is waiting on it gives up.
     static let disconnectGracePeriod: TimeInterval = 3
+    /// When a central reset for a peripheral failed to clear it.
+    ///
+    /// The reset costs every other link in the app, so one that did not help must not be
+    /// repeated: past this window the stack is wedged somewhere a new manager cannot
+    /// reach, and reconnecting only tears down the devices that still work.
+    private var resetVain: [UUID: Date] = [:]
+    static let resetVainWindow: TimeInterval = 300
     /// Devices that answered a connect but never completed encryption. In practice
     /// they stay that way: retrying is what keeps them there.
     private var encryptionBlocked: Set<UUID> = []
@@ -334,10 +352,9 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
         disarmed(identifier)
 
         // A cancel that is already landing needs nothing more: cancelling twice only
-        // produces another callback for a link that is going away anyway. The exception
-        // is the callback being what never arrives - then asking again is the only way
-        // out of `.disconnecting`, and refusing to ask left the device unreachable
-        // until the app was restarted.
+        // produces another callback for a link that is going away anyway. Asking again
+        // after the grace period is the last cheap attempt; if that does not land either,
+        // the next connect's `reclaim` replaces the manager instead.
         if peripheral.state == .disconnecting {
             let since = stuckSince[identifier] ?? Date()
             stuckSince[identifier] = since
@@ -347,8 +364,12 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
             return
         }
 
+        // Read before the cancel: `state` turns `.disconnecting` the instant it is issued,
+        // so sampling it afterwards stamped every line here "was disconnecting" about a
+        // link that was up - the exact distinction this app has to be able to read back.
+        let was = Self.stateName(peripheral.state)
         centralManager.cancelPeripheralConnection(peripheral)
-        note("Disconnecting \(Self.short(identifier)) on purpose, was \(Self.stateName(peripheral.state))")
+        note("Disconnecting \(Self.short(identifier)) on purpose, was \(was)")
     }
 
     /// Close the link and wait for the system to confirm it, so the caller carries on
@@ -470,6 +491,10 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
             candidate = try await reclaim(candidate, because: "a connect nothing is waiting on")
         }
 
+        // A reset hands back the system's own handle, and the link may already be up on it:
+        // `connect` on a connected peripheral is a callback nobody is waiting for.
+        if candidate.state == .connected { return candidate }
+
         let identifier = candidate.identifier
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             guard connects[identifier] == nil else {
@@ -510,11 +535,12 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
     ///
     /// A `cancelPeripheralConnection` whose `didDisconnectPeripheral` never arrives
     /// parks the object in `.disconnecting` forever, and a connect issued into that
-    /// state is dropped by the system rather than queued. The cancel is idempotent, so
-    /// asking a second time costs one callback and is what makes the missing one land.
-    /// If even that does not take, the cached object is dropped so the next attempt
-    /// asks the system for its own - which is the part of restarting the app that
-    /// actually fixed this.
+    /// state is dropped by the system rather than queued. Re-cancelling does not land the
+    /// missing callback - that was the old assumption, and 2026-12-08 is the diagnostics
+    /// that disprove it: one device re-cancelled, then unreachable for nineteen minutes
+    /// while it advertised every second. The object is cached by the manager that handed
+    /// it out, so the object cannot be replaced on its own; `resetCentral` replaces the
+    /// manager. That is the part of restarting the app that used to fix this.
     private func reclaim(_ peripheral: CBPeripheral, because reason: String) async throws -> CBPeripheral {
         let identifier = peripheral.identifier
         note("Reclaiming \(Self.short(identifier)), state=\(Self.stateName(peripheral.state)): \(reason)")
@@ -526,23 +552,69 @@ public final class CoreBluetoothIQOSClient: NSObject, @unchecked Sendable {
             return peripheral
         }
 
-        // Drop everything kept for this object, then take the system's own handle: the
-        // stale entry here is what made one lost callback outlive the app.
+        // A reset that already failed to clear this device is not worth repeating: it
+        // drops every other link in the app, and the wedge it failed to clear is one no
+        // new manager can reach either.
+        if let vain = resetVain[identifier], Date().timeIntervalSince(vain) < Self.resetVainWindow {
+            throw IQOSError.transport(Self.wedgedLinkDetail)
+        }
+
         finishDisconnect(identifier)
+        resetCentral(reason: "the link to \(Self.short(identifier)) never finished disconnecting")
+        try await waitUntilPoweredOn()
         guard let fresh = systemPeripheral(for: identifier) else {
             throw IQOSError.deviceNotFound
         }
         peripherals[identifier] = fresh
         guard fresh.state != .disconnecting else {
-            throw IQOSError.transport(
-                "the link to this device never finished disconnecting; turn Bluetooth off and on, or restart the device"
-            )
+            note("The new central manager still reports \(Self.short(identifier)) as \(Self.stateName(fresh.state))")
+            resetVain[identifier] = Date()
+            throw IQOSError.transport(Self.wedgedLinkDetail)
         }
-        note("Reclaimed \(Self.short(identifier)): \(Self.stateName(fresh.state)) on the system's handle")
+        note("Reclaimed \(Self.short(identifier)): \(Self.stateName(fresh.state)) on a new central manager")
         return fresh
     }
 
-    /// The system's own handle for a peripheral, bypassing the cache kept here.
+    /// What a link still stuck after every in-process attempt says.
+    ///
+    /// The old text blamed the device ("restart the device"), and the diagnostics show the
+    /// device advertising throughout, so users were sent to power-cycle hardware that was
+    /// never at fault. This is the phone's Bluetooth stack, and by this point the only cure
+    /// left is the one thing the app cannot do for them.
+    static let wedgedLinkDetail =
+        "this phone's Bluetooth stack is stuck on this device; turn Bluetooth off and on"
+
+    /// Replace the central manager, which is what drops peripherals wedged in `.disconnecting`.
+    ///
+    /// CoreBluetooth caches a `CBPeripheral` per manager, so within one manager every
+    /// `retrievePeripherals` call answers with the same object and the same wedged state.
+    /// A new manager gets the system's own view again, which is why killing the app used
+    /// to help. Everything the old manager owned dies with it, so its links and pending
+    /// attempts are failed here instead of being left to time out.
+    private func resetCentral(reason: String) {
+        note("Resetting the central manager: \(reason)")
+        finishScan(sessionID: scanSessionID, reason: "central reset")
+        centralStorage?.delegate = nil
+        centralStorage?.stopScan()
+        // Released before the replacement is built, so the restore identifier is never
+        // held by two managers at once.
+        centralStorage = nil
+        dropEveryLink(reason: "the central manager was reset")
+        centralStorage = Self.makeCentral(delegate: self)
+    }
+
+    private static func makeCentral(delegate: CBCentralManagerDelegate) -> CBCentralManager {
+        CBCentralManager(
+            delegate: delegate,
+            queue: nil,
+            options: [CBCentralManagerOptionRestoreIdentifierKey: restoreIdentifier]
+        )
+    }
+
+    /// The system's own handle for a peripheral.
+    ///
+    /// Only a different answer after `resetCentral`: within one manager this is the cached
+    /// object, wedged or not.
     private func systemPeripheral(for identifier: UUID) -> CBPeripheral? {
         centralManager.retrievePeripherals(withIdentifiers: [identifier]).first
             ?? centralManager.retrieveConnectedPeripherals(
@@ -629,9 +701,14 @@ extension CoreBluetoothIQOSClient: CBCentralManagerDelegate {
             attempt.continuation.resume(throwing: IQOSError.bluetoothUnavailable)
             note("Dropped the attempt on \(Self.short(identifier)): \(reason)")
         }
-        for identifier in peripherals.keys {
-            transports.removeValue(forKey: identifier)?
-                .invalidate(IQOSError.bluetoothUnavailable)
+        // The owner keeps a cached device per link, and those transports are dead with the
+        // manager that made them: leaving them in place costs one pass of timeouts on every
+        // other device before `connection(for:)` notices and rebuilds it.
+        let linked = Array(transports)
+        transports.removeAll()
+        for (identifier, transport) in linked {
+            transport.invalidate(IQOSError.bluetoothUnavailable)
+            onDisconnect?(identifier, reason, true)
         }
         peripherals.removeAll()
         disarmedAll()
@@ -721,9 +798,11 @@ extension CoreBluetoothIQOSClient: CBCentralManagerDelegate {
         let identifier = peripheral.identifier
         note("Central disconnected: \(Self.short(identifier)), \(Self.logDescription(error))")
         disarmed(identifier)
-        // The link ended, so nothing about it is stuck any more: the next reconnect
-        // gets a full grace period instead of starting out already expired.
+        // The link ended, so nothing about it is stuck any more: the next reconnect gets a
+        // full grace period instead of starting out already expired, and a wedged state that
+        // a reset could not clear is worth trying again now that the link is gone.
         stuckSince[identifier] = nil
+        resetVain[identifier] = nil
         let wasIntentional = intentional.remove(identifier) != nil
         // A drop we asked for says nothing about the device: counting it would drive
         // the re-arm cooldown up (15s doubling to 300s) for links that never failed.
@@ -801,6 +880,7 @@ extension CoreBluetoothIQOSClient: CBCentralManagerDelegate {
         lastDisconnect[identifier] = nil
         disconnectCount[identifier] = nil
         encryptionBlocked.remove(identifier)
+        resetVain[identifier] = nil
     }
 
     /// Stable ASCII for a CoreBluetooth error.
